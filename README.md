@@ -1,0 +1,298 @@
+# Agent Sealgate
+
+Agent Sealgate reviews, signs and verifies the instruction files that AI coding agents load, such as Claude Code slash commands, sub-agents, skills, MCP server configs, custom GPT instructions and Gemini extensions. The goal is simple: if someone tampers with a signed file, the signature check fails before an agent ever reads it.
+
+It also gives agents an identity. An agent gets its own key, a named owner and a seal over the signed instruction files it runs, and it signs every request it makes. If any of its instruction files changes, its seal changes and sites stop recognising it as that agent. A bot gate puts this to work: it blocks every automated client that can't prove who it is.
+
+> Agent Sealgate is free and open source. You run your own instance and hold your own signing key.
+>
+> Status: working prototype. The API, signing, the scan pipeline and the verifier tools exist and have unit tests. It has not been security-audited. See [THREAT_MODEL.md](THREAT_MODEL.md) for what it does and does not protect against.
+
+## How it works
+
+1. **Review.** You submit an artifact (a JSON instruction file). A scan pipeline checks it:
+   - **Static rules (L1):** regex checks for code execution, data theft, prompt-injection phrases, XSS and SQL patterns, missing fields and over-broad tool access. Any high-severity hit blocks the file.
+   - **Fingerprint (L5):** a SHA-256 of the file is checked against known-good and known-bad lists.
+   - **Optional outside scanners:** Lakera Guard, Azure Prompt Shield, OpenAI Moderation and VirusTotal, each used only if its API key is set.
+   - **Optional LLM review ("Studio" mode):** one model reads the file for intent, another walks through what it would do, and a consensus step combines the verdicts. Turn it on with `ENABLE_SEMANTIC_SCAN=true` and an LLM provider key.
+2. **Mint.** A file that passes (or passes with warnings) can be minted once. Agent Sealgate adds a `_provenance` block, optionally an HMAC over it, and signs the result with Ed25519.
+3. **Verify.** Anyone holding the minted manifest (`*.sealgate.json`) can check the Ed25519 signature offline, and ask your Agent Sealgate server whether the artifact was revoked.
+4. **Identify.** An agent registers with its own key, its owner and the minted files it runs. It signs its HTTP requests, and a site checks the signature, the owner and the seal before it lets the agent in. See [Agent identity](#agent-identity).
+5. **Gate.** The bot gate middleware lets through browsers, signed agents and known crawlers coming from their own published IP ranges, and blocks every other automated client. See [Bot gate](#bot-gate).
+
+## What's in this repo
+
+| Path | What it is |
+| --- | --- |
+| `src/` | Express API (TypeScript): auth, generate, review, mint, studio, verify, usage |
+| `src/agents/` | The scan pipeline and each scanning layer |
+| `prisma/schema.prisma` | Control-plane database: users, API keys, audit log, tenant registry |
+| `prisma/tenant/schema.prisma` | Per-tenant database: artifacts, reviews, fingerprints, scan results |
+| `packages/agent-sealgate-verify` | Zero-dependency library: artifact verifier (`agent-sealgate-verify`) and agent signing and verifying (`agent-sealgate-verify/agent`) |
+| `packages/agent-sealgate-scan` | CLI that finds `*.sealgate.json` files and verifies them |
+| `packages/agent-sealgate-action` | GitHub Action wrapper around the same check (`npm run build:action` rebuilds its committed `dist/index.js`) |
+| `config/bots/` | Known bots (name pattern, IP range source, reverse-DNS domains) for the bot gate |
+| `scripts/update-bot-ranges.js` | Downloads each known bot's published IP ranges (`npm run bots:update`) |
+| `tests/` | Jest unit and integration tests |
+
+## Run it yourself
+
+Agent Sealgate runs entirely on your own computer. It needs Node.js 20+ and one PostgreSQL database. No paid service, hosted API or account with anyone is required.
+
+```bash
+git clone <this repo> agent-sealgate && cd agent-sealgate
+npm install
+docker compose up -d          # starts Postgres (or point DATABASE_URL at any Postgres you have)
+cp .env.example .env
+node -e "console.log('SIGNING_KEY_SEED=' + require('crypto').randomBytes(32).toString('base64'))" >> .env
+echo "BOT_GATE_ALLOW_IPS=127.0.0.1,::1" >> .env   # lets curl on this computer past the bot gate
+npm run prisma:generate       # builds both database clients
+npm run db:setup              # creates the tables
+npm run dev                   # or: npm run build && npm start
+```
+
+Check it: `curl localhost:3000/health/detailed` should show `"database": true` and `"redis": "disabled"`.
+
+The bot gate is on by default and blocks command-line clients such as curl unless they sign as an agent or send an API key. The allow-list line above lets curl through from your own computer only; leave it out on a public server.
+
+`SIGNING_KEY_SEED` is your issuer key. Keep it secret and keep it stable: anything you mint is signed with it, and its public half is the key verifiers trust. If you leave it unset in development, a new random key is made at every start and older signatures stop verifying.
+
+### Keeping the signing key
+
+Whoever holds the signing key can mint files every verifier trusts, so keep it out of the repo and out of plain environment files on a shared server.
+
+- **Use a file your secret store provides.** Set `SIGNING_KEY_SEED_FILE` to a file holding the base64 seed, such as a Docker or Kubernetes secret mounted under `/run/secrets/`, or a file your cloud's secret manager writes at start. Only the server's user may read it (`chmod 600`); the server refuses to start if others can. It is used before `SIGNING_KEY_SEED`.
+- **Every key has an ID.** The `kid` is the RFC 7638 thumbprint of the public key. Mint replies, saved manifests and verify replies carry it as `keyId`, and `GET /api/keys` lists the current key, any older keys still trusted, and revoked key IDs.
+- **To rotate:** make a new seed, put the old public key in `SEALGATE_TRUSTED_KEYS` so files signed with it keep verifying, restart with the new seed, and re-mint files over time. Then drop the old key from the list.
+- **If a key leaks:** put its key ID or public key in `SEALGATE_REVOKED_KEYS` on the server and on every verifier (the library, CLI and Action read the same variable, or take the `revokedKeys` option). A revoked key is refused even if it is also listed as trusted or is the server's own, then rotate as above and re-mint.
+
+### A first artifact
+
+```bash
+# 1. Sign up. The reply holds your API key. It is shown this one time only.
+curl -s -X POST localhost:3000/api/auth/register -H 'content-type: application/json' \
+  -d '{"email":"you@example.com","password":"a-long-password-1!","name":"You"}'
+
+# 2. Review a file
+curl -s -X POST localhost:3000/api/review -H "X-API-Key: <your key>" -H 'content-type: application/json' \
+  -d '{"type":"SLASH_COMMAND","platform":"CLAUDE_CODE","code":"{\"name\":\"test\",\"description\":\"Run tests\",\"prompt\":\"Run npm test\"}"}'
+
+# 3. Mint it, using the reviewId from step 2
+curl -s -X POST localhost:3000/api/mint -H "X-API-Key: <your key>" -H 'content-type: application/json' \
+  -d '{"reviewId":"<reviewId>"}'
+```
+
+**API keys are stored only as a hash.** The server keeps a SHA-256 of each key (an HMAC with `API_KEY_PEPPER` when you set one, which you should keep outside the database), plus its first few characters so you can tell keys apart. A database leak doesn't give anyone working keys, and the server can't show you a key again: if you lose it, get a new one with `POST /api/auth/rotate-key` (with a JWT from `POST /api/auth/login/jwt`), which also stops the old key.
+
+The mint reply has a `manifest` object. Save `manifest.code` as your file (say `test.json`) and the whole `manifest` as `test.json.sealgate.json` next to it. The verifier then checks both, as shown below.
+
+### What is optional
+
+Everything below is off unless you set its variable. The feature is skipped, and the rest keeps working.
+
+| Service | Variable | Without it |
+| --- | --- | --- |
+| Redis | `REDIS_URL` | Rate-limit counters are kept in memory. Fine for one server. |
+| Separate tenant database | `TENANT_DATABASE_URL` | Artifacts and reviews go in a `tenant` schema inside `DATABASE_URL`. |
+| Neon (a database branch per user) | `NEON_API_KEY`, `NEON_PROJECT_ID`, `NEON_TEMPLATE_BRANCH_ID` | All users share the tenant database. |
+| LLM providers | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `MISTRAL_API_KEY` | Generate and Studio return an error. Review, Mint and Verify still work. |
+| LLM review layers | `ENABLE_SEMANTIC_SCAN=true` plus a provider key | Only the static and fingerprint layers run. |
+| Outside scanners | `LAKERA_API_KEY`, `AZURE_CONTENT_SAFETY_KEY`, `VIRUSTOTAL_API_KEY`, `OPENAI_API_KEY` | That scanner is skipped. |
+| Email | `SENDGRID_API_KEY` | Password-reset mail is logged instead of sent. |
+| Error tracking | `SENTRY_DSN` | Errors go to the console only. |
+| Provenance HMAC | `PROVENANCE_HMAC_KEY` | The `_provenance` block is not HMAC-signed (the Ed25519 signature still is). |
+
+The `api/` folder is an optional entry point for Vercel. You don't need it to run Agent Sealgate.
+
+### Tests
+
+```bash
+npm run test:unit           # no database needed
+npm test                    # everything, with the 80% coverage check
+```
+
+The integration tests need two empty databases, `sealgate_test` and `sealgate_tenant_test`, with user and password `test`, plus Redis on port 6379 (they test the Redis path too). Override them with `DATABASE_URL_TEST`, `TENANT_DATABASE_URL_TEST` and `REDIS_URL_TEST`. The CI workflow in `.github/workflows/ci.yml` sets these up the same way.
+
+## Verifying an artifact
+
+```js
+const { verify } = require('agent-sealgate-verify');
+const result = await verify(require('./my-command.sealgate.json'), {
+  trustedKeys: ['<issuer public key, base64>'],
+});
+// { valid: true, revoked: false, warnings: [] }
+```
+
+Or from the command line:
+
+```bash
+npx agent-sealgate-scan .claude --trusted-key <issuer public key, base64>
+# or: SEALGATE_TRUSTED_KEYS=key1,key2 npx agent-sealgate-scan .claude
+# add --api-url http://localhost:3000 to also check revocation against your server
+```
+
+**Revocation needs your server's address.** There is no central Agent Sealgate service. Signature checks work fully offline. To also check whether an artifact was revoked, point the verifier at your own server: `apiUrl` in the library, `--api-url` or `SEALGATE_API_URL` for the CLI, or the Action's `api-url` input. Without one, revocation is skipped with a warning. Use `requireRevocation: true` (library) or `--strict-revocation` (CLI) to fail instead. The CLI accepts plain `http://` only for `localhost`; anything else must be `https://`.
+
+**Trusted keys are required.** A manifest's own `publicKey` is never trusted on its say-so. Verification only passes when that key matches one you configured (the `trustedKeys` option, `--trusted-key`, `--trusted-keys-file`, the Action's `trusted-keys` input, or `SEALGATE_TRUSTED_KEYS`). With no keys configured, verification fails closed. New manifests use signature version 2, which also signs the artifact ID; version 1 manifests still verify with a warning unless you turn legacy support off. The CLI and Action also check that `X.sealgate.json` matches the file `X` next to it. See the threat model.
+
+## Agent identity
+
+An agent identity ties three things together:
+
+1. **The agent's own Ed25519 key.** The agent makes it and keeps the private half. The server only ever sees the public key.
+2. **A named owner.** The person or company that answers for the agent, plus the Agent Sealgate account that registered it.
+3. **The seal.** A SHA-256 over the minted instruction files the agent runs (each file's exact bytes, listed by artifact ID). The agent recomputes it from the files it actually loaded and sends it, signed, with every request.
+
+So the identity is more than a key. If someone edits the agent's instructions, its seal no longer matches the registered one and every check fails with "an instruction file changed since the agent was sealed", even though the key is still valid. The same happens when one of its sealed files is revoked or expires. To change the instructions on purpose, mint the new file and reseal the agent; the agent key must sign the new seal.
+
+### Register an agent
+
+```js
+const agent = require('agent-sealgate-verify/agent');
+
+const keys = agent.generateAgentKeys();             // keep keys.privateKey secret
+const files = [{ artifactId: '<id from /api/mint>', path: '.claude/commands/deploy.json' }];
+const { sealHash } = agent.computeSeal(files);
+const details = { publicKey: keys.publicKey, owner: 'Acme Ops', name: 'deploy-bot', sealHash };
+
+await fetch('http://localhost:3000/api/agents', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', 'X-API-Key': '<your key>' },
+  body: JSON.stringify({
+    ...details,
+    artifactIds: files.map((f) => f.artifactId),
+    proof: agent.signRegistration(details, keys.privateKey), // proves the agent holds the key
+  }),
+});
+// → { data: { id: 'agt_…', keyid, sealHash, status: 'ACTIVE', sealedFiles: [...] } }
+```
+
+### Sign requests (agent side)
+
+```js
+const headers = agent.signRequest(
+  { method: 'POST', url: 'https://shop.example/orders', body },
+  { agentId: 'agt_…', privateKey, apiUrl: 'https://your-sealgate.example', sealFiles: files }
+);
+await fetch('https://shop.example/orders', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body });
+```
+
+`sealFiles` makes the library re-hash the files on every call, so a changed file is caught at once. Signatures last 60 seconds and carry a one-time nonce.
+
+### Keep the agent key safe
+
+The agent's private key is its identity, so keep it out of plain files where you can. `loadPrivateKey()` reads it from the operating system's own key store or from a locked-down file:
+
+```js
+// macOS Keychain (security) or Linux Secret Service (secret-tool)
+const privateKey = agent.loadPrivateKey({ keychain: { service: 'agent-sealgate', account: 'deploy-bot' } });
+// or a file only this user can read (refused if others can, so run chmod 600)
+const privateKey2 = agent.loadPrivateKey({ file: '/run/secrets/deploy-bot.key' });
+```
+
+To store a key the first time: on macOS, `security add-generic-password -s agent-sealgate -a deploy-bot -w '<private key>'`; on Linux, `secret-tool store --label='deploy-bot' service agent-sealgate account deploy-bot` and paste the key. Windows isn't supported yet; use a file there, or `{ env: 'NAME' }` to read an environment variable.
+
+### Rotate or revoke an agent key
+
+Rotate keys on a schedule, and at once if a host may have been copied. The agent keeps its ID, owner and seal; only the key changes.
+
+```js
+const next = agent.generateAgentKeys();
+await fetch(`http://localhost:3000/api/agents/${agentId}/keys`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', 'X-API-Key': '<your key>' },
+  body: JSON.stringify({
+    publicKey: next.publicKey,
+    proof: agent.signRotation(agentId, next.publicKey, sealHash, next.privateKey), // the NEW key signs
+    overlapSeconds: 3600, // the old key keeps working this long (0 to 7 days, default 1 day)
+  }),
+});
+```
+
+Use `overlapSeconds: 0` when the old key may be stolen, so it stops at once. To cut off one old key early, call `POST /api/agents/:id/keys/:keyid/revoke`; the current key can't be revoked this way (rotate first, or revoke the whole agent). `GET /api/agents/revoked` lists revoked agents and keys, and the key directory only lists keys that still work.
+
+### Check requests (site side)
+
+Three ways, from simplest:
+
+- **Ask your Agent Sealgate server:** `verifyWithServer(req, { apiUrl })`, which calls `POST /api/agents/verify`. The server also handles replay protection.
+- **Check locally against your server:** `verifyAgentRequest(req, { apiUrl })` fetches the agent's key directory and public record, then checks everything in your process. Keep a shared `nonceStore` if you run more than one process.
+- **Pinned records:** `verifyAgentRequest(req, { agents: [record] })` with agent records you saved yourself (as `GET /api/agents/:id` returns them). Add `revocationUrl: 'https://your-sealgate.example/api/agents/revoked'` and the library fetches the revocation list (kept for `revocationTtlSeconds`, 60 by default), so a revoked agent or key is refused within a minute. If the list can't be loaded and none was loaded before, the check fails closed. Without `revocationUrl` the check is fully offline and won't see later revocations.
+
+`req` is `{ method, url, headers, body }` as your server received it, with the absolute URL and the raw body. Inside this API, the `requireAgentSignature()` middleware does the same and puts the agent's record on `req.agent`. `options.checks` takes extra checks that can refuse a request but never approve one.
+
+A request passes only when: the signature verifies with the registered key, the agent isn't revoked, the signed `Agent-Seal` matches the registered seal, every sealed file is still valid, the signature is fresh, and its nonce hasn't been used.
+
+### Standards
+
+Request signatures follow the IETF Web Bot Auth draft ([draft-ietf-webbotauth-httpsig-protocol-01](https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/)), which builds on [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421) HTTP Message Signatures: `tag="web-bot-auth"`, `alg="ed25519"`, a `keyid` that is the [RFC 8037](https://www.rfc-editor.org/rfc/rfc8037) JWK SHA-256 thumbprint of the agent's key, and a `Signature-Agent` header pointing at the agent's key directory (`GET /api/agents/:id/directory`, served as `application/http-message-signatures-directory+json`). A site that already checks Web Bot Auth signatures can read the key from there.
+
+Agent Sealgate's profile is stricter than the draft: it requires a nonce, limits a signature to 5 minutes, and requires the signature to cover `@method`, `@authority`, `@path`, `@query` (when there is a query), `content-digest` (when there is a body), `signature-agent` and the extra `agent-seal` header. The drafts are still changing, so expect small updates.
+
+## Bot gate
+
+`botGate()` is Express middleware for the front of any site or API (this API runs it too). In strict mode, the default, it decides like this:
+
+| Request | Result |
+| --- | --- |
+| Valid agent signature from a registered, unrevoked agent with an unchanged seal | Passes, with `req.agent` set |
+| Agent signature that fails (revoked, changed seal, replay, bad signature) | Blocked |
+| User-Agent names a known bot, and the IP is in that bot's published ranges | Passes |
+| User-Agent names a known bot, and reverse DNS of the IP ends in the bot's domain and resolves back to the same IP | Passes |
+| User-Agent names a known bot from any other IP | Blocked as spoofed |
+| Automated User-Agent (curl, python-requests, Go, Java, headless browsers, "bot", "crawler", empty, …) | Blocked as unverified |
+| Browser User-Agent | Passes |
+
+Blocked requests get `403` with `{"error":{"code":"BOT_NOT_VERIFIED"}}`. In this API, endpoints made for scripts skip the gate (`/health`, `/api/verify`, `/api/agents`, `/api/docs`, and the public studio verify, badge and revocation routes), and so do requests with a valid `X-API-Key`.
+
+The known bots are in `config/bots/known-bots.json`: Google's crawlers, Bingbot, Applebot, DuckDuckGo's, Amazon's, OpenAI's, Anthropic's, Perplexity's, Common Crawl's and Mistral's. Each one points at the vendor's own published IP list. The repo bundles a copy of the shorter lists in `config/bots/ranges/`, read from the vendors on Dec 18, 2026. On a server with `NODE_ENV=production`, the gate downloads every list when it starts and again every day, so the lists don't go stale; a failed download keeps the list it already had. Google, DuckDuckGo and Amazon publish long lists, so those load on the first download (Google's crawlers can also pass by reverse DNS before then). For a server that can't reach the vendors, run `npm run bots:update` on a schedule instead.
+
+| Variable | What it does |
+| --- | --- |
+| `BOT_GATE_MODE` | `strict` (default), `monitor` (log what would be blocked, block nothing) or `off` |
+| `BOT_GATE_ALLOW_IPS` | Comma-separated IPs or CIDRs that always pass, such as your own uptime monitor |
+| `BOT_GATE_CONFIG_DIR` | Use a different folder than `config/bots` |
+| `BOT_GATE_AUTO_REFRESH` | Download each bot's published IP list at start and daily. On by default when `NODE_ENV=production`, off otherwise |
+| `BOT_GATE_PLUGINS` | Comma-separated modules that add detectors (see below) |
+| `TRUST_PROXY` | Express `trust proxy` setting. Set it to the number of proxies in front (such as `1`) or their addresses when you run behind a proxy or CDN, or every request appears to come from the proxy's IP. Leave it unset when clients connect directly. `true` trusts every hop and lets anyone fake their IP, so in production the server refuses it unless `TRUST_PROXY_ALLOW_ALL=true`. The server logs a warning when the setting doesn't fit the traffic it sees |
+
+**Plug-in detectors.** A module named in `BOT_GATE_PLUGINS` exports a detector (`{ name, inspect(ctx) }`), an array of them, or `createDetectors()`. Each detector sees every request the built-in checks let through, with the method, path, IP, User-Agent, headers, the agent if one signed, and the built-in decision. It returns `{ verdict: 'block', reason }` to refuse the request or `{ verdict: 'pass' }`. Detectors can only block, never let through something the built-in checks refused, so a faulty plug-in can't weaken the gate. The library's `checks` option works the same way.
+
+**What it doesn't catch.** A scraper that sends a normal browser User-Agent passes the gate. Catching those needs behavioural detection, which is what the plug-in point is for.
+
+## API overview
+
+| Endpoint | Auth | Purpose |
+| --- | --- | --- |
+| `POST /api/generate` | API key | Generate an artifact with an LLM |
+| `POST /api/review` | API key | Run the scan pipeline |
+| `POST /api/mint` | API key | Sign a reviewed artifact |
+| `POST /api/studio/generate` | API key | Generate, review and mint in one step |
+| `GET /api/verify/:id` | none | Look up an artifact and recompute its signature |
+| `GET /api/keys` | none | The server's signing key IDs: current, older keys still trusted, and revoked |
+| `GET /api/studio/revoked/:id` | none | Revocation check |
+| `POST /api/studio/revoke/:id` | admin secret | Revoke an artifact |
+| `POST /api/agents` | API key | Register an agent (key, owner, sealed files, proof) |
+| `GET /api/agents` | API key | Your agents |
+| `GET /api/agents/:id` | none | An agent's public record: owner, key, seal, status, sealed files |
+| `GET /api/agents/:id/directory` | none | The agent's key directory (JWKS), for Web Bot Auth |
+| `PUT /api/agents/:id/seal` | API key + agent key proof | Change the files an agent is sealed to |
+| `POST /api/agents/:id/revoke` | API key (owner) or admin secret | Revoke an agent for good |
+| `POST /api/agents/:id/keys` | API key + new key's proof | Rotate an agent's key, with an overlap for the old one |
+| `POST /api/agents/:id/keys/:keyid/revoke` | API key (owner) or admin secret | Revoke one old agent key |
+| `GET /api/agents/revoked` | none | Revoked agents and agent keys |
+| `POST /api/auth/rotate-key` | JWT | Replace your API key (shown once) |
+| `POST /api/agents/verify` | none | Check a signed request for another service |
+| `GET /api/agents/whoami` | agent signature | Echo the signing agent |
+
+## Configuration
+
+See `.env.example` for every variable; only `DATABASE_URL` and `SIGNING_KEY_SEED` are needed. There are no paid plans: every user gets the same features, and `DAILY_OPERATION_LIMIT` (default 100, `0` to turn off) caps how many Generate, Review and Mint calls each user can make per day, which keeps LLM costs in check. Public endpoints allow `PUBLIC_RATE_LIMIT` requests per minute per IP address (default 120), and sign-up, login and password reset allow `AUTH_RATE_LIMIT` (default 10); `0` turns either off. If you run more than one server, set `REDIS_URL` so they share rate-limit counters and the agent replay store; with `MULTI_INSTANCE=true` or `WEB_CONCURRENCY` above 1 and no Redis, the server refuses to start. Each LLM provider uses one model, set with `ANTHROPIC_MODEL`, `OPENAI_MODEL`, `GOOGLE_MODEL` or `MISTRAL_MODEL`.
+
+## Security
+
+Please report security problems privately rather than in a public issue. See [THREAT_MODEL.md](THREAT_MODEL.md) for known limits.
+
+## License
+
+Apache License 2.0. See `LICENSE` and `NOTICE`.

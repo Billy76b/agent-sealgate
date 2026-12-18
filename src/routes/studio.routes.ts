@@ -1,0 +1,70 @@
+import { Router } from 'express';
+import { authenticate } from '../middleware/auth';
+import { ipRateLimit, rateLimit } from '../middleware/rateLimit';
+import { studioController } from '../controllers/studio.controller';
+import { resolveArtifactTenant } from '../middleware/artifactTenant';
+
+const router = Router();
+
+/**
+ * POST /api/studio/generate
+ *
+ * Atomic Generate → Self-Critique → 5-Layer Security Review → Mint.
+ * Returns a signed artifact with full security report and verification URL.
+ *
+ * Auth: API key required
+ * Rate limit: same as /api/generate
+ */
+router.post('/generate', authenticate, rateLimit, studioController.generate.bind(studioController));
+
+/**
+ * GET /api/studio/verify/:artifactId
+ *
+ * Public verification endpoint. No auth required.
+ * Returns signing metadata and security scan results for any minted artifact.
+ */
+router.get(
+  '/verify/:artifactId',
+  ipRateLimit('public'),
+  resolveArtifactTenant,
+  studioController.verify.bind(studioController)
+);
+
+/**
+ * GET /api/studio/badge/:artifactId.svg
+ *
+ * Public shields.io-style SVG badge. Embeddable in README files.
+ * No auth required.
+ */
+router.get(
+  '/badge/:artifactId',
+  ipRateLimit('public'),
+  resolveArtifactTenant,
+  studioController.badge.bind(studioController)
+);
+
+/**
+ * GET /api/studio/revoked/:artifactId
+ *
+ * Public CRL-equivalent revocation check. No auth required.
+ */
+router.get(
+  '/revoked/:artifactId',
+  ipRateLimit('public'),
+  resolveArtifactTenant,
+  studioController.revokedCheck.bind(studioController)
+);
+
+/**
+ * POST /api/studio/revoke/:artifactId
+ *
+ * Admin-only revocation. Requires X-Admin-Secret header.
+ * Marks artifact fingerprint as KNOWN_BAD — blocks all future identical submissions.
+ */
+router.post(
+  '/revoke/:artifactId',
+  resolveArtifactTenant,
+  studioController.revoke.bind(studioController)
+);
+
+export default router;

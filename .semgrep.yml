@@ -1,0 +1,86 @@
+rules:
+  - id: no-eval-usage
+    pattern: eval($X)
+    message: Avoid using eval() as it can execute arbitrary code
+    severity: ERROR
+    languages: [javascript, typescript]
+
+  - id: no-exec-usage
+    pattern: exec($X)
+    message: Avoid using exec() as it can execute system commands
+    severity: ERROR
+    languages: [javascript, typescript]
+
+  - id: sql-injection-risk
+    patterns:
+      - pattern: |
+          $QUERY = "... " + $INPUT + " ..."
+      - pattern-not: |
+          $QUERY = "... " + $SAFE + " ..."
+    message: Possible SQL injection vulnerability. Use parameterized queries.
+    severity: WARNING
+    languages: [javascript, typescript]
+
+  - id: hardcoded-secret
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $VAR = "sk-ant-..."
+          - pattern: |
+              $VAR = "password = ..."
+          - pattern: |
+              apiKey = "..."
+    message: Possible hardcoded secret detected
+    severity: ERROR
+    languages: [javascript, typescript]
+
+  - id: unsafe-regex
+    pattern: new RegExp($X, ...)
+    message: Dynamically constructed regex can lead to ReDoS attacks
+    severity: WARNING
+    languages: [javascript, typescript]
+
+  - id: missing-await
+    pattern: |
+      async function $FUNC(...) {
+        ...
+        $PROMISE
+        ...
+      }
+    message: Possible missing await for Promise
+    severity: WARNING
+    languages: [typescript]
+
+  - id: console-log-in-production
+    pattern: console.log(...)
+    message: Remove console.log in production code
+    severity: INFO
+    languages: [javascript, typescript]
+    paths:
+      exclude:
+        - tests/**
+        - "*.test.ts"
+
+  - id: weak-crypto
+    pattern-either:
+      - pattern: crypto.createHash('md5')
+      - pattern: crypto.createHash('sha1')
+    message: Weak cryptographic hash function. Use SHA-256 or better.
+    severity: WARNING
+    languages: [javascript, typescript]
+
+  - id: insecure-random
+    pattern: Math.random()
+    message: Math.random() is not cryptographically secure. Use crypto.randomBytes()
+    severity: WARNING
+    languages: [javascript, typescript]
+
+  - id: path-traversal-risk
+    patterns:
+      - pattern: |
+          fs.$METHOD(..., $PATH, ...)
+      - pattern-inside: |
+          $PATH = ... + $INPUT + ...
+    message: Possible path traversal vulnerability
+    severity: ERROR
+    languages: [javascript, typescript]

@@ -1,0 +1,77 @@
+export interface SealgateArtifact {
+  artifactId?: string;
+  id?: string;
+  /** 2 = artifactId is bound into the signature. Absent = legacy v1. */
+  signatureVersion?: 2;
+  code: string;
+  type: string;
+  userId: string;
+  timestamp: string;
+  signature: string;
+  /** Attacker-controlled: only trusted if it matches a pinned issuer key. */
+  publicKey: string;
+}
+
+export interface RevocationResult {
+  revoked: boolean;
+  revokedAt?: string;
+}
+
+export interface VerifyResult {
+  valid: boolean;
+  revoked: boolean;
+  revokedAt?: string;
+  error?: string;
+  warnings?: string[];
+}
+
+export interface TrustOptions {
+  /** Trusted issuer public keys (base64). Defaults to SEALGATE_TRUSTED_KEYS. */
+  trustedKeys?: string[] | string;
+  /** Issuer keys to refuse even if trusted (default: SEALGATE_REVOKED_KEYS) */
+  revokedKeys?: string[] | string;
+}
+
+export interface VerifyOptions extends TrustOptions {
+  /** Revocation API base URL (your own Agent Sealgate server). Defaults to SEALGATE_API_URL. No hosted default. */
+  apiUrl?: string;
+  /** Skip the online revocation check. */
+  offline?: boolean;
+  /** Fail when no revocation API URL is configured, instead of warning. Default false. */
+  requireRevocation?: boolean;
+  /** Accept legacy v1 signatures that do not bind artifactId. Default true. */
+  allowLegacy?: boolean;
+}
+
+/**
+ * Verify an artifact's Ed25519 signature against a pinned issuer key (offline).
+ * Returns false if the signature is bad or the publicKey is not trusted.
+ * Throws if no trusted key is configured.
+ */
+export function verifySignature(
+  artifact: SealgateArtifact,
+  options?: TrustOptions
+): Promise<boolean>;
+
+/**
+ * Check whether an artifact has been revoked (online).
+ */
+export function checkRevocation(
+  artifactId: string,
+  options?: { apiUrl?: string }
+): Promise<RevocationResult>;
+
+/**
+ * Full verification: pinned key + signature + revocation. Fails closed.
+ */
+export function verify(artifact: SealgateArtifact, options?: VerifyOptions): Promise<VerifyResult>;
+
+export function isTrustedKey(
+  publicKey: string,
+  trustedKeys?: string[] | string | Set<string>
+): boolean;
+export function resolveTrustedKeys(
+  trustedKeys?: string[] | string,
+  revokedKeys?: string[] | string
+): Set<string>;
+export function canonicalMessage(artifact: SealgateArtifact): string;

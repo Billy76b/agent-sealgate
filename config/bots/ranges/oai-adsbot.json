@@ -1,0 +1,13 @@
+{
+  "_source": "https://openai.com/adsbot.json",
+  "_note": "Bundled copy of the vendor list, used only until the server downloads a fresh one. Read on Dec 18, 2026. Refresh with npm run bots:update.",
+  "creationTime": "2026-05-12T03:00:00.000000",
+  "prefixes": [
+    {
+      "ipv4Prefix": "130.131.229.128/25"
+    },
+    {
+      "ipv4Prefix": "20.168.90.128/25"
+    }
+  ]
+}

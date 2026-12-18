@@ -1,0 +1,45 @@
+{
+  "name": "agent-sealgate-verify",
+  "version": "1.0.0",
+  "description": "Zero-dependency verification for Agent Sealgate: sealed instruction files and agent identity (Web Bot Auth request signatures)",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "agent.js",
+    "agent.d.ts",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node test.js"
+  },
+  "keywords": [
+    "sealgate",
+    "ed25519",
+    "artifact",
+    "verification",
+    "security",
+    "ai",
+    "agent",
+    "web-bot-auth",
+    "http-message-signatures",
+    "agent-identity"
+  ],
+  "author": "William J Bouch",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./agent": {
+      "types": "./agent.d.ts",
+      "default": "./agent.js"
+    },
+    "./package.json": "./package.json"
+  }
+}

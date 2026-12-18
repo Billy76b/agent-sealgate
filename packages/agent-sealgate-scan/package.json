@@ -1,0 +1,25 @@
+{
+  "name": "agent-sealgate-scan",
+  "version": "1.0.0",
+  "description": "CLI scanner for Agent Sealgate artifact verification — verify Ed25519 signatures and revocation status",
+  "bin": {
+    "agent-sealgate-scan": "./bin/sealgate-scan.js"
+  },
+  "files": [
+    "bin/"
+  ],
+  "keywords": [
+    "sealgate",
+    "ai",
+    "agent",
+    "security",
+    "verification",
+    "ed25519",
+    "cli"
+  ],
+  "author": "William J Bouch",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,0 +1,31 @@
+# Local services for Agent Sealgate. Only Postgres is required.
+#
+#   docker compose up -d                   # Postgres only
+#   docker compose --profile redis up -d   # Postgres + Redis (optional, for shared rate limits)
+#
+# The password below is for local development only.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: sealgate
+      POSTGRES_PASSWORD: sealgate
+      POSTGRES_DB: sealgate
+    ports:
+      - '5432:5432'
+    volumes:
+      - sealgate-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U sealgate']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    profiles: ['redis']
+    ports:
+      - '6379:6379'
+
+volumes:
+  sealgate-pg:

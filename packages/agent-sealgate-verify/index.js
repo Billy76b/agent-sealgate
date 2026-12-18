@@ -1,0 +1,338 @@
+/**
+ * agent-sealgate-verify
+ *
+ * Zero-dependency Ed25519 signature verification + online revocation check
+ * for Agent Sealgate artifacts.
+ *
+ * A valid signature only means something if it was made by a key you trust.
+ * The `publicKey` field inside a manifest is attacker-controlled: anyone can
+ * generate a key pair, sign a tampered artifact and embed their own key. So
+ * this library never trusts that field on its own. You must pin the issuer
+ * key(s) you trust, either with the `trustedKeys` option or the
+ * SEALGATE_TRUSTED_KEYS environment variable (comma-separated base64 keys).
+ * With no trusted key configured, verification fails closed.
+ *
+ * Usage:
+ *   const { verifySignature, checkRevocation, verify } = require('agent-sealgate-verify');
+ *
+ *   const trustedKeys = ['<issuer public key, base64>'];
+ *
+ *   // Offline signature check (signature + pinned issuer key)
+ *   const valid = await verifySignature(artifact, { trustedKeys });
+ *
+ *   // Online revocation check against your own Agent Sealgate server
+ *   const { revoked } = await checkRevocation(artifact.artifactId, { apiUrl: 'http://localhost:3000' });
+ *
+ *   // Full verify (signature + pinned key + revocation)
+ *   const result = await verify(artifact, { trustedKeys, apiUrl: 'http://localhost:3000' });
+ *
+ * There is no hosted default. Revocation is only checked when you give an
+ * API URL (option or SEALGATE_API_URL). Without one, verify() checks the
+ * signature and adds a warning that revocation was not checked, unless you
+ * pass requireRevocation: true, which then fails.
+ */
+
+'use strict';
+
+const { webcrypto } = require('crypto');
+
+const ED25519_PUBLIC_KEY_BYTES = 32;
+
+/**
+ * Decode a base64 string to a Uint8Array.
+ * Works in both Node.js and browsers.
+ */
+function base64ToBytes(b64) {
+  if (typeof Buffer !== 'undefined') {
+    return new Uint8Array(Buffer.from(b64, 'base64'));
+  }
+  // Browser
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function bytesToBase64(bytes) {
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes).toString('base64');
+  }
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+/**
+ * Encode a string as UTF-8 bytes.
+ */
+function encodeUtf8(str) {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(str);
+  }
+  return new Uint8Array(Buffer.from(str, 'utf8'));
+}
+
+/**
+ * Normalise a base64 Ed25519 public key so that equivalent encodings compare
+ * equal. Returns null for anything that is not a 32-byte key.
+ */
+function normalizeKey(key) {
+  if (typeof key !== 'string' || key.trim() === '') return null;
+  const bytes = base64ToBytes(key.trim());
+  if (bytes.length !== ED25519_PUBLIC_KEY_BYTES) return null;
+  return bytesToBase64(bytes);
+}
+
+function keySet(source, envName) {
+  if (source === undefined || source === null) {
+    source = typeof process !== 'undefined' && process.env ? process.env[envName] : undefined;
+  }
+  if (!source) return new Set();
+  const list = Array.isArray(source) ? source : String(source).split(',');
+  const keys = new Set();
+  for (const k of list) {
+    const n = normalizeKey(k);
+    if (n) keys.add(n);
+  }
+  return keys;
+}
+
+/**
+ * Build the set of trusted issuer keys from an option value (array or
+ * comma-separated string) or, failing that, SEALGATE_TRUSTED_KEYS. Keys in
+ * revokedKeys (or SEALGATE_REVOKED_KEYS) are removed, so a leaked old issuer
+ * key stops verifying even if it is still listed as trusted.
+ */
+function resolveTrustedKeys(trustedKeys, revokedKeys) {
+  const keys = keySet(trustedKeys, 'SEALGATE_TRUSTED_KEYS');
+  for (const r of keySet(revokedKeys, 'SEALGATE_REVOKED_KEYS')) keys.delete(r);
+  return keys;
+}
+
+/**
+ * True if `publicKey` is one of the trusted issuer keys.
+ */
+function isTrustedKey(publicKey, trustedKeys) {
+  const keys = trustedKeys instanceof Set ? trustedKeys : resolveTrustedKeys(trustedKeys);
+  const n = normalizeKey(publicKey);
+  return n !== null && keys.has(n);
+}
+
+/**
+ * The exact bytes Agent Sealgate signs.
+ *
+ * v2 (signatureVersion: 2) binds the artifactId into the signature, so a
+ * signed artifact cannot be paired with another artifact's id to dodge a
+ * revocation check.
+ * v1 (legacy, no signatureVersion) signs { code, type, userId, timestamp } only.
+ */
+function canonicalMessage(artifact) {
+  const { code, type, userId, timestamp } = artifact;
+  if (artifact.signatureVersion === 2) {
+    const artifactId = artifact.artifactId || artifact.id;
+    return JSON.stringify({ v: 2, artifactId, code, type, userId, timestamp });
+  }
+  return JSON.stringify({ code, type, userId, timestamp });
+}
+
+/**
+ * Verify an Ed25519 signature on an Agent Sealgate artifact against a pinned
+ * issuer key.
+ *
+ * Returns false when the signature does not verify OR when the artifact's
+ * publicKey is not one of the trusted issuer keys. Throws when the artifact
+ * is malformed or when no trusted key is configured.
+ *
+ * @param {Object} artifact - code, type, userId, timestamp, signature, publicKey
+ *                            (+ artifactId and signatureVersion for v2)
+ * @param {Object} [options]
+ * @param {string[]|string} [options.trustedKeys] - trusted issuer keys (base64)
+ * @param {string[]|string} [options.revokedKeys] - issuer keys to refuse even if trusted
+ * @returns {Promise<boolean>}
+ */
+async function verifySignature(artifact, options = {}) {
+  const { code, type, userId, timestamp, signature, publicKey } = artifact || {};
+
+  if (!code || !type || !userId || !timestamp || !signature || !publicKey) {
+    throw new Error(
+      'Artifact is missing required fields: code, type, userId, timestamp, signature, publicKey'
+    );
+  }
+  if (artifact.signatureVersion === 2 && !(artifact.artifactId || artifact.id)) {
+    throw new Error('Artifact with signatureVersion 2 is missing artifactId');
+  }
+
+  const trusted = resolveTrustedKeys(options.trustedKeys, options.revokedKeys);
+  if (trusted.size === 0) {
+    throw new Error(
+      'No trusted issuer key configured. Pass options.trustedKeys or set SEALGATE_TRUSTED_KEYS ' +
+        '(the embedded publicKey cannot be trusted on its own).'
+    );
+  }
+  if (!isTrustedKey(publicKey, trusted)) {
+    return false;
+  }
+
+  const message = encodeUtf8(canonicalMessage(artifact));
+  const sigBytes = base64ToBytes(signature);
+  const keyBytes = base64ToBytes(publicKey);
+
+  const crypto = webcrypto || globalThis.crypto;
+
+  const cryptoKey = await crypto.subtle.importKey('raw', keyBytes, { name: 'Ed25519' }, false, [
+    'verify',
+  ]);
+
+  return crypto.subtle.verify('Ed25519', cryptoKey, sigBytes, message);
+}
+
+/**
+ * Check whether an artifact has been revoked.
+ *
+ * Calls GET /api/studio/revoked/:artifactId — public, no auth required.
+ *
+ * @param {string} artifactId
+ * @param {Object} [options]
+ * @param {string} [options.apiUrl] - defaults to SEALGATE_API_URL; there is no hosted default
+ * @returns {Promise<{ revoked: boolean, revokedAt?: string }>}
+ */
+function resolveApiUrl(apiUrl) {
+  const api =
+    apiUrl || (typeof process !== 'undefined' && process.env && process.env.SEALGATE_API_URL) || '';
+  return api.replace(/\/+$/, '');
+}
+
+async function checkRevocation(artifactId, options = {}) {
+  if (!artifactId) throw new Error('Revocation check needs an artifactId');
+  const api = resolveApiUrl(options.apiUrl);
+  if (!api) throw new Error('No revocation API configured (set apiUrl or SEALGATE_API_URL)');
+  const url = `${api}/api/studio/revoked/${encodeURIComponent(artifactId)}`;
+
+  let response;
+  if (typeof fetch !== 'undefined') {
+    response = await fetch(url);
+  } else {
+    // Node.js < 18 fallback via https module
+    response = await nodeHttpGet(url);
+  }
+
+  if (!response.ok) {
+    throw new Error(`Revocation check failed: HTTP ${response.status}`);
+  }
+
+  const json = await response.json();
+  if (!json || !json.data || typeof json.data.revoked !== 'boolean') {
+    throw new Error('Revocation check failed: unexpected response');
+  }
+  return {
+    revoked: json.data.revoked,
+    ...(json.data.revokedAt && { revokedAt: json.data.revokedAt }),
+  };
+}
+
+/**
+ * Node.js https fallback for environments without fetch.
+ */
+function nodeHttpGet(url) {
+  return new Promise((resolve, reject) => {
+    const https = require('https');
+    https
+      .get(url, (res) => {
+        let body = '';
+        res.on('data', (chunk) => (body += chunk));
+        res.on('end', () => {
+          resolve({
+            ok: res.statusCode >= 200 && res.statusCode < 300,
+            status: res.statusCode,
+            json: () => Promise.resolve(JSON.parse(body)),
+          });
+        });
+      })
+      .on('error', reject);
+  });
+}
+
+/**
+ * Full verification: pinned issuer key, Ed25519 signature, then online
+ * revocation status. Fails closed: any error (including an unreachable
+ * revocation service) returns valid: false.
+ *
+ * @param {Object} artifact - Full artifact object including artifactId
+ * @param {Object} [options]
+ * @param {string[]|string} [options.trustedKeys] - trusted issuer keys (base64)
+ * @param {string[]|string} [options.revokedKeys] - issuer keys to refuse even if trusted
+ * @param {string} [options.apiUrl] - revocation API base URL
+ * @param {boolean} [options.offline] - skip the revocation check
+ * @param {boolean} [options.requireRevocation=false] - fail when no revocation API is configured
+ * @param {boolean} [options.allowLegacy=true] - accept v1 signatures, which do not bind artifactId
+ * @returns {Promise<{ valid: boolean, revoked: boolean, revokedAt?: string, error?: string, warnings?: string[] }>}
+ */
+async function verify(artifact, options = {}) {
+  const warnings = [];
+  try {
+    const trusted = resolveTrustedKeys(options.trustedKeys, options.revokedKeys);
+    if (
+      trusted.size > 0 &&
+      artifact &&
+      artifact.publicKey &&
+      !isTrustedKey(artifact.publicKey, trusted)
+    ) {
+      return {
+        valid: false,
+        revoked: false,
+        error: 'Untrusted issuer key — artifact was not signed by a key you trust',
+      };
+    }
+
+    if (artifact && artifact.signatureVersion !== 2) {
+      if (options.allowLegacy === false) {
+        return {
+          valid: false,
+          revoked: false,
+          error: 'Legacy v1 signature rejected (artifactId is not signed)',
+        };
+      }
+      warnings.push('Legacy v1 signature: artifactId is not covered by the signature');
+    }
+
+    const signatureValid = await verifySignature(artifact, { trustedKeys: [...trusted] });
+    if (!signatureValid) {
+      return {
+        valid: false,
+        revoked: false,
+        error: 'Signature verification failed — artifact may have been tampered with',
+      };
+    }
+
+    if (!options.offline && !resolveApiUrl(options.apiUrl)) {
+      if (options.requireRevocation) {
+        return {
+          valid: false,
+          revoked: false,
+          error: 'Revocation check required but no API URL is configured',
+        };
+      }
+      warnings.push('Revocation not checked: no API URL configured');
+    } else if (!options.offline) {
+      const { revoked, revokedAt } = await checkRevocation(artifact.artifactId || artifact.id, {
+        apiUrl: options.apiUrl,
+      });
+      if (revoked) {
+        return { valid: false, revoked: true, revokedAt, error: 'Artifact has been revoked' };
+      }
+    }
+
+    return { valid: true, revoked: false, ...(warnings.length && { warnings }) };
+  } catch (err) {
+    return { valid: false, revoked: false, error: err.message };
+  }
+}
+
+module.exports = {
+  verifySignature,
+  checkRevocation,
+  verify,
+  isTrustedKey,
+  resolveTrustedKeys,
+  canonicalMessage,
+};

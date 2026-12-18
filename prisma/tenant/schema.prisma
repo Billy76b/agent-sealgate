@@ -1,0 +1,154 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/tenantClient"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ArtifactType {
+  SLASH_COMMAND
+  SUB_AGENT
+  MCP_SERVER
+  SKILL
+  GPT_INSTRUCTIONS
+  GPT_ACTION
+  GEMINI_EXTENSION
+  GEMINI_PROMPT
+}
+
+enum Provider {
+  ANTHROPIC
+  OPENAI
+  GOOGLE
+  MISTRAL
+  EXTERNAL
+}
+
+enum Platform {
+  CLAUDE_CODE
+  CHATGPT
+  GEMINI
+}
+
+enum Operation {
+  GENERATE
+  MINT
+}
+
+enum ReviewStatus {
+  PASSED
+  WARNING
+  FAILED
+}
+
+enum FingerprintVerdict {
+  KNOWN_GOOD
+  KNOWN_BAD
+}
+
+model Artifact {
+  id           String       @id @default(cuid())
+  userId       String
+  type         ArtifactType
+  platform     Platform     @default(CLAUDE_CODE)
+  operation    Operation    @default(GENERATE)
+  code         String       @db.Text
+  prompt       String?      @db.Text
+  provider     Provider     @default(ANTHROPIC)
+  model        String
+  tokensUsed   Int
+  signature    String
+  publicKey    String
+  verified     Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  expiresAt    DateTime?
+
+  reviewRecord ReviewRecord?
+
+  @@index([userId])
+  @@index([type])
+  @@index([platform])
+  @@index([operation])
+  @@index([createdAt])
+  @@index([expiresAt])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model ReviewRecord {
+  id           String       @id @default(cuid())
+  userId       String
+  platform     Platform
+  artifactType ArtifactType
+  code         String       @db.Text
+  status       ReviewStatus
+  riskScore    Int
+  findings     Json
+  mintedAt     DateTime?
+  mintedId     String?      @unique
+  createdAt    DateTime     @default(now())
+
+  artifact     Artifact?           @relation(fields: [mintedId], references: [id])
+  securityScan SecurityScanResult?
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model UsageRecord {
+  id           String       @id @default(cuid())
+  userId       String
+  date         DateTime     @default(now()) @db.Date
+  count        Int          @default(0)
+  artifactType ArtifactType
+  provider     Provider     @default(ANTHROPIC)
+  model        String
+  tokensUsed   Int          @default(0)
+
+  @@unique([userId, date, artifactType])
+  @@index([userId, date])
+}
+
+model ArtifactFingerprint {
+  id         String             @id @default(cuid())
+  artifactId String?
+  sha256     String             @unique
+  verdict    FingerprintVerdict
+  source     String
+  createdAt  DateTime           @default(now())
+
+  @@index([sha256])
+  @@index([verdict])
+}
+
+model SecurityScanResult {
+  id           String   @id @default(cuid())
+  reviewId     String   @unique
+  l1Verdict    String
+  l5Verdict    String
+  vtVerdict    String?
+  l2Verdict    String?
+  l3Verdict    String?
+  l4Verdict    String?
+  finalVerdict String
+  l1Confidence Float
+  l5Confidence Float
+  vtConfidence     Float?
+  lakeraVerdict    String?
+  lakeraConfidence Float?
+  azureVerdict     String?
+  azureConfidence  Float?
+  openaiVerdict    String?
+  openaiConfidence Float?
+  l2Confidence Float?
+  l3Confidence Float?
+  l4Confidence Float?
+  pipelineMs   Int
+  createdAt    DateTime @default(now())
+
+  reviewRecord ReviewRecord @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+}

@@ -1,0 +1,54 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+# The GitHub Action runs from its compiled file, so that one is committed
+!packages/agent-sealgate-action/dist/
+build/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Prisma
+prisma/migrations/.keep
+# Generated tenant Prisma client (rebuilt by `prisma generate`)
+src/generated/
+
+# Testing
+coverage/
+.nyc_output/
+
+# Misc
+.cache/
+temp/
+tmp/
+
+.vercel
+.env*.local
+
+# Never commit secrets
+.env*
+!.env.example
+.claude/settings.local.json
+# config/bots/ranges/*.json holds bundled copies of the vendor lists; keep them committed

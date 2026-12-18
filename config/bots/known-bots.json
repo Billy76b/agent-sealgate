@@ -1,0 +1,135 @@
+{
+  "_comment": "Bots the gate can verify. A request whose User-Agent matches a bot passes only if its IP is in that bot's published ranges or, where rdns is listed, its reverse DNS name ends in one of those domains and resolves back to the same IP. Every rangesUrl here is the vendor's own published list, checked against the vendor's docs on Dec 18, 2026. With BOT_GATE_AUTO_REFRESH on (the default in production) the server downloads each list at start and every day; config/bots/ranges/ holds bundled copies used until then, or when a download fails. Run `npm run bots:update` to refresh the bundled copies.",
+  "bots": [
+    {
+      "name": "Googlebot",
+      "userAgent": "\\bGooglebot\\b",
+      "ranges": "googlebot.json",
+      "rangesUrl": "https://developers.google.com/static/crawling/ipranges/common-crawlers.json",
+      "rdns": [
+        "googlebot.com",
+        "google.com"
+      ]
+    },
+    {
+      "name": "Google special crawlers",
+      "userAgent": "\\b(AdsBot-Google(-Mobile)?|Mediapartners-Google|APIs-Google)\\b",
+      "ranges": "google-special-crawlers.json",
+      "rangesUrl": "https://developers.google.com/static/crawling/ipranges/special-crawlers.json",
+      "rdns": [
+        "google.com"
+      ]
+    },
+    {
+      "name": "Google user-triggered fetchers",
+      "userAgent": "\\b(FeedFetcher-Google|Google-Read-Aloud|Google-Site-Verification)\\b",
+      "ranges": "google-user-fetchers.json",
+      "rangesUrl": "https://developers.google.com/static/crawling/ipranges/user-triggered-fetchers-google.json",
+      "rdns": [
+        "google.com"
+      ]
+    },
+    {
+      "name": "Bingbot",
+      "userAgent": "\\bbingbot\\b",
+      "ranges": "bingbot.json",
+      "rangesUrl": "https://www.bing.com/toolbox/bingbot.json",
+      "rdns": [
+        "search.msn.com"
+      ]
+    },
+    {
+      "name": "Applebot",
+      "userAgent": "\\bApplebot\\b",
+      "ranges": "applebot.json",
+      "rangesUrl": "https://search.developer.apple.com/applebot.json",
+      "rdns": [
+        "applebot.apple.com"
+      ]
+    },
+    {
+      "name": "GPTBot",
+      "userAgent": "\\bGPTBot\\b",
+      "ranges": "gptbot.json",
+      "rangesUrl": "https://openai.com/gptbot.json"
+    },
+    {
+      "name": "OAI-SearchBot",
+      "userAgent": "\\bOAI-SearchBot\\b",
+      "ranges": "oai-searchbot.json",
+      "rangesUrl": "https://openai.com/searchbot.json"
+    },
+    {
+      "name": "OAI-AdsBot",
+      "userAgent": "\\bOAI-AdsBot\\b",
+      "ranges": "oai-adsbot.json",
+      "rangesUrl": "https://openai.com/adsbot.json"
+    },
+    {
+      "name": "ChatGPT-User",
+      "userAgent": "\\bChatGPT-User\\b",
+      "ranges": "chatgpt-user.json",
+      "rangesUrl": "https://openai.com/chatgpt-user.json"
+    },
+    {
+      "name": "ClaudeBot",
+      "userAgent": "\\b(ClaudeBot|Claude-User|Claude-SearchBot)\\b",
+      "ranges": "claude.json",
+      "rangesUrl": "https://claude.com/crawling/bots.json"
+    },
+    {
+      "name": "PerplexityBot",
+      "userAgent": "\\bPerplexityBot\\b",
+      "ranges": "perplexitybot.json",
+      "rangesUrl": "https://www.perplexity.ai/perplexitybot.json"
+    },
+    {
+      "name": "Perplexity-User",
+      "userAgent": "\\bPerplexity-User\\b",
+      "ranges": "perplexity-user.json",
+      "rangesUrl": "https://www.perplexity.ai/perplexity-user.json"
+    },
+    {
+      "name": "DuckAssistBot",
+      "userAgent": "\\bDuckAssistBot\\b",
+      "ranges": "duckassistbot.json",
+      "rangesUrl": "https://duckduckgo.com/duckassistbot.json"
+    },
+    {
+      "name": "DuckDuckBot",
+      "userAgent": "\\bDuckDuckBot\\b",
+      "ranges": "duckduckbot.json",
+      "rangesUrl": "https://duckduckgo.com/duckduckbot.json"
+    },
+    {
+      "name": "CCBot",
+      "userAgent": "\\bCCBot\\b",
+      "ranges": "ccbot.json",
+      "rangesUrl": "https://index.commoncrawl.org/ccbot.json"
+    },
+    {
+      "name": "MistralAI-User",
+      "userAgent": "\\bMistralAI-User\\b",
+      "ranges": "mistralai-user.json",
+      "rangesUrl": "https://mistral.ai/mistralai-user-ips.json"
+    },
+    {
+      "name": "Amazonbot",
+      "userAgent": "\\bAmazonbot\\b",
+      "ranges": "amazonbot.json",
+      "rangesUrl": "https://amzndevresources.com/amazonbot/amazonbot-ip-addresses.json"
+    },
+    {
+      "name": "Amzn-SearchBot",
+      "userAgent": "\\bAmzn-SearchBot\\b",
+      "ranges": "amzn-searchbot.json",
+      "rangesUrl": "https://amzndevresources.com/amazonbot/searchbot-ip-addresses.json"
+    },
+    {
+      "name": "Amzn-User",
+      "userAgent": "\\bAmzn-User\\b",
+      "ranges": "amzn-user.json",
+      "rangesUrl": "https://amzndevresources.com/amazonbot/amznuser-ip-addresses.json"
+    }
+  ]
+}

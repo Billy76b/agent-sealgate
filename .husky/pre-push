@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+. "$(dirname -- "$0")/_/husky.sh"
+
+# Run tests before pushing
+npm run test:ci
+
+echo "✅ All tests passed! Safe to push."

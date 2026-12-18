@@ -1,0 +1,271 @@
+// Prisma schema for Agent Sealgate — Control Plane DB
+// Tenant-specific models (Artifact, ReviewRecord, UsageRecord, ArtifactFingerprint,
+// SecurityScanResult) have been moved to prisma/tenant/schema.prisma.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  passwordHash  String
+  // Only a hash of the API key is stored; the key is shown once when issued
+  apiKeyHash    String   @unique
+  // The first characters of the key, for telling keys apart in the dashboard
+  apiKeyPrefix  String
+  emailVerified Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  auditLogs           AuditLog[]
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  tenantRegistry      TenantRegistry?
+  artifactIndex       ArtifactIndex[]
+  agents              Agent[]
+
+  @@index([email])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tokenHash])
+  @@index([userId])
+}
+
+model AuditLog {
+  id              String          @id @default(cuid())
+  userId          String?
+  action          AuditAction
+  resource        String
+  resourceId      String?
+  status          AuditStatus
+  severity        AuditSeverity   @default(INFO)
+  ipAddress       String?
+  countryCode     String?
+  userAgent       String?
+  sessionId       String?
+  requestId       String?
+  artifactHash    String?
+  contentHash     String?
+  previousLogHash String?
+  retentionPolicy RetentionPolicy @default(STANDARD)
+  legalHold       Boolean         @default(false)
+  metadata        Json?
+  errorMessage    String?         @db.Text
+  createdAt       DateTime        @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([status])
+  @@index([severity])
+  @@index([createdAt])
+  @@index([requestId])
+  @@index([artifactHash])
+  @@index([legalHold])
+}
+
+enum AuditAction {
+  // Auth
+  USER_REGISTER
+  USER_LOGIN
+  USER_LOGIN_FAILED
+  USER_LOGOUT
+  USER_DELETE
+  ACCOUNT_LOCKED
+  BRUTE_FORCE_DETECTED
+  API_KEY_ROTATED
+  // Artifact lifecycle
+  ARTIFACT_GENERATE
+  ARTIFACT_GENERATE_FAILED
+  ARTIFACT_REVIEW
+  ARTIFACT_REVIEW_FAILED
+  ARTIFACT_MINT
+  ARTIFACT_MINT_FAILED
+  ARTIFACT_REVOKED
+  ARTIFACT_TAMPER_DETECTED
+  SIGNATURE_VERIFICATION_FAILED
+  // Agent identity
+  AGENT_REGISTERED
+  AGENT_RESEALED
+  AGENT_REVOKED
+  AGENT_KEY_ROTATED
+  AGENT_KEY_REVOKED
+  // Security events
+  RATE_LIMIT_EXCEEDED
+  INVALID_API_KEY
+  MALICIOUS_PROMPT_BLOCKED
+  SECURITY_SCAN_BLOCKED
+  GEOGRAPHIC_ANOMALY
+  // Compliance
+  COMPLIANCE_EXPORT_GENERATED
+  LEGAL_HOLD_SET
+  LEGAL_HOLD_RELEASED
+  // Webhooks
+  WEBHOOK_DELIVERED
+  WEBHOOK_FAILED
+}
+
+enum AuditStatus {
+  SUCCESS
+  FAILURE
+  BLOCKED
+}
+
+enum AuditSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum RetentionPolicy {
+  STANDARD // 90 days — default
+  EXTENDED // 7 years — financial/compliance records
+  LEGAL_HOLD // indefinite — active litigation
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  revoked   Boolean  @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+}
+
+// Registry mapping each user to their per-tenant Neon branch.
+// databaseUrl is the connection string for the tenant DB.
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+model TenantRegistry {
+  id           String       @id @default(cuid())
+  userId       String       @unique
+  neonBranchId String
+  databaseUrl  String
+  status       TenantStatus @default(ACTIVE)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+}
+
+// Lightweight index of all minted artifacts stored on the control plane.
+// Enables the public /verify endpoint without querying tenant DBs.
+// Written by artifact.service.ts after creating the artifact in the tenant DB.
+model ArtifactIndex {
+  id          String    @id // same id as Artifact.id in tenant DB
+  userId      String
+  type        String
+  platform    String
+  operation   String
+  provider    String
+  model       String
+  signature   String
+  publicKey   String
+  // SHA-256 (hex) of the exact UTF-8 bytes of the sealed file. Agents bind
+  // these hashes into their identity, so a changed file breaks the agent's check.
+  contentHash String?
+  verified    Boolean
+  createdAt   DateTime
+  expiresAt   DateTime?
+
+  user   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agents AgentArtifact[]
+
+  @@index([userId])
+}
+
+enum AgentStatus {
+  ACTIVE
+  REVOKED
+}
+
+// An agent identity: the agent's own Ed25519 key, a named owner, and the
+// sealed instruction files it runs. sealHash is the SHA-256 over the sorted
+// (artifactId, contentHash) pairs. Every signed request from the agent carries
+// the seal it computed from the files it actually loaded; if any file changed,
+// the seal no longer matches and the agent is not recognised.
+model Agent {
+  id            String      @id
+  userId        String
+  owner         String
+  name          String
+  publicKey     String      @unique
+  // RFC 8037 JWK SHA-256 thumbprint of publicKey; the keyid in signed requests
+  keyThumbprint String      @unique
+  sealHash      String
+  status        AgentStatus @default(ACTIVE)
+  revokedAt     DateTime?
+  revokedReason String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  artifacts AgentArtifact[]
+  keys      AgentKey[]
+
+  @@index([userId])
+}
+
+enum AgentKeyStatus {
+  ACTIVE
+  REVOKED
+}
+
+// Every key an agent has used. Agent.publicKey is the current key. After a
+// rotation the old key keeps working until retiresAt (the overlap window), so
+// running copies of the agent can switch over; a revoked key stops at once.
+model AgentKey {
+  keyThumbprint String         @id
+  agentId       String
+  publicKey     String         @unique
+  status        AgentKeyStatus @default(ACTIVE)
+  retiresAt     DateTime?
+  revokedAt     DateTime?
+  revokedReason String?
+  createdAt     DateTime       @default(now())
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId])
+}
+
+model AgentArtifact {
+  agentId     String
+  artifactId  String
+  contentHash String
+
+  agent    Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  artifact ArtifactIndex @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+
+  @@id([agentId, artifactId])
+  @@index([artifactId])
+}

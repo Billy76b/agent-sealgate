@@ -1,0 +1,53 @@
+name: Agent Sealgate Artifact Verify
+description: Scan .claude/ directory for Agent Sealgate artifacts and verify signatures and revocation status
+author: Agent Sealgate
+
+inputs:
+  api-url:
+    description: >-
+      Base URL of your own Agent Sealgate server, used for revocation checks.
+      Leave empty to skip revocation (signatures are still checked).
+    required: false
+    default: ''
+  api-key:
+    description: Agent Sealgate API key (optional; the revocation endpoint is public)
+    required: false
+    default: ''
+  trusted-keys:
+    description: >-
+      Comma- or newline-separated base64 Ed25519 public keys of issuers you trust.
+      Required. A manifest's own publicKey is never trusted by itself.
+    required: true
+  scan-path:
+    description: Directory to scan for artifact manifest files
+    required: false
+    default: .claude
+  fail-on-revoked:
+    description: Fail the workflow if any revoked artifact is found
+    required: false
+    default: 'true'
+  fail-on-unsigned:
+    description: Fail the workflow if any artifact lacks a valid signature
+    required: false
+    default: 'true'
+
+  fail-on-revocation-error:
+    description: Fail when the revocation service at api-url can't be reached or answers unexpectedly
+    required: false
+    default: 'true'
+  allow-legacy:
+    description: Accept v1 signatures, which don't cover the artifact id
+    required: false
+    default: 'true'
+
+outputs:
+  verified-count:
+    description: Number of artifacts that passed verification
+  failed-count:
+    description: Number of artifacts that failed verification
+  report:
+    description: JSON verification report
+
+runs:
+  using: node20
+  main: dist/index.js
