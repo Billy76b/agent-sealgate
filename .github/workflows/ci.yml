@@ -47,10 +47,12 @@ jobs:
         run: npm audit --audit-level=moderate
         continue-on-error: true
 
+      # The old returntocorp/semgrep-action is retired and pins Semgrep 1.36.
+      # Run a current Semgrep against the repo's own rules instead.
       - name: Run Semgrep
-        uses: returntocorp/semgrep-action@v1
-        with:
-          config: .semgrep.yml
+        run: |
+          pipx install semgrep==1.190.0
+          semgrep scan --config .semgrep.yml --error --metrics=off --disable-version-check
 
   test:
     name: Run Tests

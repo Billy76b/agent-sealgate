@@ -224,7 +224,8 @@ export class BotGate {
       const { list, count } = buildBlockList(cidrs);
       return {
         name: b.name,
-        pattern: new RegExp(b.userAgent, 'i'),
+        // Patterns come from the operator's own known-bots.json, never from a request.
+        pattern: new RegExp(b.userAgent, 'i'), // nosemgrep: unsafe-regex
         blocklist: count > 0 ? list : null,
         rangeCount: count,
         rdns: (b.rdns ?? []).map((d) => d.toLowerCase().replace(/^\.+/, '')),

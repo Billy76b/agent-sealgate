@@ -67,11 +67,11 @@ process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 process.on('unhandledRejection', (reason, promise) => {
   console.error('Unhandled Rejection at:', promise, 'reason:', reason);
   Sentry.captureException(reason);
-  gracefulShutdown('unhandledRejection');
+  void gracefulShutdown('unhandledRejection');
 });
 
 process.on('uncaughtException', (error) => {
   console.error('Uncaught Exception:', error);
   Sentry.captureException(error);
-  gracefulShutdown('uncaughtException');
+  void gracefulShutdown('uncaughtException');
 });

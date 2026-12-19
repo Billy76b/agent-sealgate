@@ -1,3 +1,7 @@
+# Unhandled promises are checked by ESLint's type-aware
+# @typescript-eslint/no-floating-promises rule (see .eslintrc.json),
+# which understands types. A pattern rule here flagged every statement
+# inside every async function.
 rules:
   - id: no-eval-usage
     pattern: eval($X)
@@ -40,17 +44,6 @@ rules:
     severity: WARNING
     languages: [javascript, typescript]
 
-  - id: missing-await
-    pattern: |
-      async function $FUNC(...) {
-        ...
-        $PROMISE
-        ...
-      }
-    message: Possible missing await for Promise
-    severity: WARNING
-    languages: [typescript]
-
   - id: console-log-in-production
     pattern: console.log(...)
     message: Remove console.log in production code
@@ -60,6 +53,10 @@ rules:
       exclude:
         - tests/**
         - "*.test.ts"
+        # Command-line tools whose job is to print results
+        - packages/agent-sealgate-scan/bin/**
+        - packages/agent-sealgate-action/**
+        - scripts/**
 
   - id: weak-crypto
     pattern-either:
