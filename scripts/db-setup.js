@@ -18,15 +18,31 @@ const path = require('path');
 
 require('dotenv').config();
 
-const base = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
+/**
+ * On Vercel, insists on TLS with a certificate check (Prisma accepts any
+ * certificate by default). Elsewhere, such as a local database, the URL is
+ * used as given.
+ */
+function strictTls(url) {
+  if (!url || !process.env.VERCEL) return url;
+  const parsed = new URL(url);
+  const mode = parsed.searchParams.get('sslmode') || '';
+  if (['', 'disable', 'allow', 'prefer'].includes(mode))
+    parsed.searchParams.set('sslmode', 'require');
+  if (!parsed.searchParams.has('sslaccept')) parsed.searchParams.set('sslaccept', 'strict');
+  return parsed.toString();
+}
+
+const base = strictTls(process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL);
 if (!base) {
   console.error('DATABASE_URL is not set. Copy .env.example to .env and fill it in.');
   process.exit(1);
 }
 
 function tenantUrl() {
-  if (process.env.TENANT_DATABASE_URL_UNPOOLED) return process.env.TENANT_DATABASE_URL_UNPOOLED;
-  if (process.env.TENANT_DATABASE_URL) return process.env.TENANT_DATABASE_URL;
+  if (process.env.TENANT_DATABASE_URL_UNPOOLED)
+    return strictTls(process.env.TENANT_DATABASE_URL_UNPOOLED);
+  if (process.env.TENANT_DATABASE_URL) return strictTls(process.env.TENANT_DATABASE_URL);
   const url = new URL(base);
   url.searchParams.set('schema', 'tenant');
   return url.toString();

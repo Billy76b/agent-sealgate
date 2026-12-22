@@ -11,6 +11,10 @@
  *   moment to wake
  * - pgbouncer=true when the host is a connection pooler ("-pooler" in the
  *   name, as Neon's pooled URL has), which Prisma needs behind PgBouncer
+ * - sslmode=require when the URL asks for no TLS or only prefers it: a
+ *   serverless function always talks to its database over the internet
+ * - sslaccept=strict, so Prisma checks the database's certificate instead of
+ *   its default of accepting any certificate
  *
  * Anywhere else the URL is returned unchanged.
  */
@@ -40,5 +44,15 @@ export function serverlessDbUrl(
   if (parsed.hostname.includes('-pooler') && !params.has('pgbouncer')) {
     params.set('pgbouncer', 'true');
   }
-  return parsed.toString();
+  return requireVerifiedTls(parsed).toString();
+}
+
+const WEAK_SSL_MODES = new Set(['', 'disable', 'allow', 'prefer']);
+
+/** Forces TLS and a certificate check on a parsed Postgres URL. */
+function requireVerifiedTls(parsed: URL): URL {
+  const params = parsed.searchParams;
+  if (WEAK_SSL_MODES.has(params.get('sslmode') ?? '')) params.set('sslmode', 'require');
+  if (!params.has('sslaccept')) params.set('sslaccept', 'strict');
+  return parsed;
 }

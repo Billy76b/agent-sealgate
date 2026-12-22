@@ -39,6 +39,21 @@ describe('serverlessDbUrl', () => {
     expect(url.searchParams.get('pgbouncer')).toBe('false');
   });
 
+  it('requires TLS with a certificate check on Vercel', () => {
+    const url = new URL(serverlessDbUrl(pooled, { VERCEL: '1' }) as string);
+    expect(url.searchParams.get('sslaccept')).toBe('strict');
+    for (const mode of ['', '&sslmode=disable', '&sslmode=prefer']) {
+      const bare = `postgresql://u:p@ep-cool-1.us-east-2.aws.neon.tech/neondb?x=1${mode}`;
+      const forced = new URL(serverlessDbUrl(bare, { VERCEL: '1' }) as string);
+      expect(forced.searchParams.get('sslmode')).toBe('require');
+      expect(forced.searchParams.get('sslaccept')).toBe('strict');
+    }
+    const own = new URL(
+      serverlessDbUrl(`${direct}&sslaccept=accept_invalid_certs`, { VERCEL: '1' }) as string
+    );
+    expect(own.searchParams.get('sslaccept')).toBe('accept_invalid_certs');
+  });
+
   it('returns anything that is not a Postgres URL unchanged', () => {
     expect(serverlessDbUrl('not a url', { VERCEL: '1' })).toBe('not a url');
     expect(serverlessDbUrl('mysql://h/db', { VERCEL: '1' })).toBe('mysql://h/db');

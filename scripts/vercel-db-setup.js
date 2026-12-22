@@ -3,7 +3,9 @@
  * Runs during a Vercel production build: creates or updates the tables with
  * `npm run db:setup` when a database is connected. Prisma's db push refuses
  * changes that would lose data, so such a change fails the build instead of
- * touching the data. Set SKIP_DB_SETUP=true to leave the database alone.
+ * touching the data. Then scripts/db-lockdown.js takes table access away from
+ * every other database login. Set SKIP_DB_SETUP=true to leave the database
+ * alone.
  */
 'use strict';
 
@@ -19,4 +21,5 @@ if (env.SKIP_DB_SETUP === 'true') {
   console.log('db setup: skipped (no database connected yet)');
 } else {
   execFileSync(process.execPath, [path.join(__dirname, 'db-setup.js')], { stdio: 'inherit' });
+  execFileSync(process.execPath, [path.join(__dirname, 'db-lockdown.js')], { stdio: 'inherit' });
 }
