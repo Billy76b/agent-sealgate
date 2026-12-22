@@ -4,6 +4,8 @@
 
 generator client {
   provider = "prisma-client-js"
+  // "native" for your own machine, rhel-openssl-3.0.x for Vercel's functions
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
 datasource db {

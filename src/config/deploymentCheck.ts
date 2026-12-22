@@ -51,6 +51,13 @@ export function checkDeployment(env: NodeJS.ProcessEnv = process.env): Deploymen
         'More than one server process is configured but REDIS_URL is not set. Replay protection and ' +
           'rate limits would be per process, so a replayed agent request could pass on another one. Set REDIS_URL.'
       );
+    } else if (env.VERCEL) {
+      warnings.push(
+        'Running on Vercel without REDIS_URL. Vercel runs several copies of the server at once, and ' +
+          'each keeps its own replay (nonce) store and rate-limit counters, so a replayed agent request ' +
+          'sent to another copy is accepted. Set REDIS_URL (a free Upstash Redis from the Vercel ' +
+          'Marketplace works) before relying on replay protection.'
+      );
     } else if (production) {
       warnings.push(
         'REDIS_URL is not set, so replay protection and rate limits are kept in this process only. ' +
