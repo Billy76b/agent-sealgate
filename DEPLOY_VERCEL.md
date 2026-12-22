@@ -4,7 +4,7 @@ The repo deploys to Vercel as one serverless function (`api/index.ts`) that runs
 
 ## What the repo already does for Vercel
 
-- `vercel.json` installs with dev dependencies, runs `npm run vercel-build` (which builds both Prisma clients), sends every path to the function, and ships the bot lists in `config/bots` and the generated tenant client with it. Functions may run up to 60 seconds.
+- `vercel.json` installs with dev dependencies, runs `npm run vercel-build` (which builds both Prisma clients and, on a production build with a database connected, creates or updates the tables; Prisma refuses changes that would lose data, so those fail the build instead; `SKIP_DB_SETUP=true` turns this off), sends every path to the function, and ships the bot lists in `config/bots` and the generated tenant client with it. Functions may run up to 60 seconds.
 - Both Prisma schemas build engines for your own machine and for Vercel (`rhel-openssl-3.0.x`).
 - On Vercel (the `VERCEL` variable is set), database URLs get a small pool (`connection_limit=3`, or `DB_CONNECTION_LIMIT`), a 15 second connect timeout so a sleeping free database can wake, and `pgbouncer=true` when the URL points at a pooler. Settings already in the URL are kept.
 - `npm run db:setup` uses `DATABASE_URL_UNPOOLED` when it is set, because schema changes need a direct connection. Neon's integration sets it.
@@ -16,7 +16,7 @@ The repo deploys to Vercel as one serverless function (`api/index.ts`) that runs
 1. Install the Vercel CLI and sign in: `npm i -g vercel`, then `vercel login`.
 2. From the repo folder, link a new project: `vercel link`.
 3. Add a Neon database: in the Vercel dashboard, open **Storage**, choose **Neon**, pick the free plan, and connect it to this project for Production. That sets `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct).
-4. Create the tables, running the setup script with the project's Production settings:
+4. The first production deploy creates the tables. To create them yourself instead, run the setup script with the project's Production settings:
    ```bash
    vercel env run -e production -- npm run db:setup
    ```
