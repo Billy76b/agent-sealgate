@@ -28,7 +28,7 @@ jest.mock('@google/generative-ai', () => ({
 
 import { AnthropicProvider } from '../../src/services/llm/anthropic.provider';
 import { OpenAIProvider } from '../../src/services/llm/openai.provider';
-import { MistralProvider } from '../../src/services/llm/mistral.provider';
+import { MistralProvider, loadMistral } from '../../src/services/llm/mistral.provider';
 import { GoogleProvider } from '../../src/services/llm/google.provider';
 import { AppError } from '../../src/middleware/errorHandler';
 
@@ -154,6 +154,21 @@ describe('MistralProvider', () => {
     mistralComplete.mockResolvedValue({ choices: [{ message: { content: [{ type: 'text' }] } }] });
     const res = await new MistralProvider().generate(baseRequest);
     expect(res).toEqual({ text: '', inputTokens: 0, outputTokens: 0, model: 'm' });
+  });
+
+  it('loads the SDK with a dynamic import where require() of an ES module is refused', async () => {
+    const sdk = { Mistral: jest.fn() } as never;
+    const refused = () => {
+      throw Object.assign(new Error('require() of ES Module'), { code: 'ERR_REQUIRE_ESM' });
+    };
+    const importer = jest.fn().mockResolvedValue(sdk);
+    await expect(loadMistral(refused, importer)).resolves.toBe(sdk);
+    expect(importer).toHaveBeenCalledWith('@mistralai/mistralai');
+    await expect(loadMistral(() => sdk, importer)).resolves.toBe(sdk);
+    const other = () => {
+      throw new Error('missing');
+    };
+    await expect(loadMistral(other, importer)).rejects.toThrow('missing');
   });
 });
 
