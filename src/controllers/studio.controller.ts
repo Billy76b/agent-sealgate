@@ -25,7 +25,7 @@ const ARTIFACT_TYPES = [
 
 const studioGenerateSchema = z.object({
   type: z.enum(ARTIFACT_TYPES, {
-    errorMap: () => ({ message: `Invalid artifact type. Choose: ${ARTIFACT_TYPES.join(', ')}` }),
+    error: () => `Invalid artifact type. Choose: ${ARTIFACT_TYPES.join(', ')}`,
   }),
   prompt: z
     .string()

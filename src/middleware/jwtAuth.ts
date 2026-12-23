@@ -93,7 +93,7 @@ export const optionalJWT = async (
         if (user) {
           req.user = user;
         }
-      } catch (error) {
+      } catch {
         // Ignore errors for optional auth
       }
     }

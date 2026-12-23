@@ -102,7 +102,7 @@ export function loadDetectorPlugins(spec = process.env.BOT_GATE_PLUGINS ?? ''): 
     .map((s) => s.trim())
     .filter(Boolean)) {
     const target = name.startsWith('.') ? path.resolve(process.cwd(), name) : name;
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require(target);
     const m = mod && mod.default ? mod.default : mod;
     const made =
