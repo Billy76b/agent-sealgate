@@ -115,6 +115,12 @@ The integration tests need two empty databases, `sealgate_test` and `sealgate_te
 
 ## Verifying an artifact
 
+The verifier library and scanner **are not published to npm**, so don't install them by name. Use the copies in your clone of this repo. To make `require('agent-sealgate-verify')` work in your own project, install it from that folder:
+
+```bash
+npm install /path/to/agent-sealgate/packages/agent-sealgate-verify
+```
+
 ```js
 const { verify } = require('agent-sealgate-verify');
 const result = await verify(require('./my-command.sealgate.json'), {
@@ -126,8 +132,8 @@ const result = await verify(require('./my-command.sealgate.json'), {
 Or from the command line:
 
 ```bash
-npx agent-sealgate-scan .claude --trusted-key <issuer public key, base64>
-# or: SEALGATE_TRUSTED_KEYS=key1,key2 npx agent-sealgate-scan .claude
+node /path/to/agent-sealgate/packages/agent-sealgate-scan/bin/sealgate-scan.js .claude --trusted-key <issuer public key, base64>
+# or set SEALGATE_TRUSTED_KEYS=key1,key2 and leave out --trusted-key
 # add --api-url http://localhost:3000 to also check revocation against your server
 ```
 
@@ -291,7 +297,7 @@ See `.env.example` for every variable; only `DATABASE_URL` and `SIGNING_KEY_SEED
 
 ## Security
 
-Please report security problems privately rather than in a public issue. See [THREAT_MODEL.md](THREAT_MODEL.md) for known limits.
+Please report security problems privately, using [Report a vulnerability](https://github.com/Billy76b/agent-sealgate/security/advisories/new), rather than in a public issue. See [THREAT_MODEL.md](THREAT_MODEL.md) for known limits.
 
 ## License
 

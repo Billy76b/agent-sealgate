@@ -6,7 +6,7 @@
  * Scans a directory for .sealgate.json manifest files and verifies each one.
  *
  * Usage:
- *   npx agent-sealgate-scan [path] [options]
+ *   node packages/agent-sealgate-scan/bin/sealgate-scan.js [path] [options]
  *
  * Options:
  *   --path, -p       Directory to scan (default: .claude)
