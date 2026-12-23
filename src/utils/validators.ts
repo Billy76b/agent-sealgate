@@ -31,9 +31,7 @@ const ARTIFACT_TYPES = [
 // Generation schemas
 export const generateSchema = z.object({
   type: z.enum(ARTIFACT_TYPES, {
-    errorMap: () => ({
-      message: `Invalid artifact type. Choose: ${ARTIFACT_TYPES.join(', ')}`,
-    }),
+    error: () => `Invalid artifact type. Choose: ${ARTIFACT_TYPES.join(', ')}`,
   }),
   prompt: z
     .string()
@@ -41,7 +39,7 @@ export const generateSchema = z.object({
     .max(5000, 'Prompt must not exceed 5000 characters'),
   provider: z
     .enum(['anthropic', 'openai', 'google', 'mistral'], {
-      errorMap: () => ({ message: 'Invalid provider. Choose: anthropic, openai, google, mistral' }),
+      error: () => 'Invalid provider. Choose: anthropic, openai, google, mistral',
     })
     .optional()
     .default('anthropic'),
@@ -50,12 +48,10 @@ export const generateSchema = z.object({
 // Review schema — for externally sourced artifacts
 export const reviewSchema = z.object({
   type: z.enum(ARTIFACT_TYPES, {
-    errorMap: () => ({
-      message: `Invalid artifact type. Choose: ${ARTIFACT_TYPES.join(', ')}`,
-    }),
+    error: () => `Invalid artifact type. Choose: ${ARTIFACT_TYPES.join(', ')}`,
   }),
   platform: z.enum(['CLAUDE_CODE', 'CHATGPT', 'GEMINI'], {
-    errorMap: () => ({ message: 'Invalid platform. Choose: CLAUDE_CODE, CHATGPT, GEMINI' }),
+    error: () => 'Invalid platform. Choose: CLAUDE_CODE, CHATGPT, GEMINI',
   }),
   code: z
     .string()

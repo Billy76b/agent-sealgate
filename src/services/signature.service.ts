@@ -99,7 +99,7 @@ export class SignatureService {
       const publicKey = Buffer.from(publicKeyBase64, 'base64');
 
       return nacl.sign.detached.verify(message, signature, publicKey);
-    } catch (error) {
+    } catch {
       return false;
     }
   }
