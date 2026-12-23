@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { serverlessDbUrl } from './dbUrl';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -8,7 +9,9 @@ declare global {
 export const controlPrisma =
   global.controlPrisma ||
   new PrismaClient({
-    datasourceUrl: process.env.CONTROL_PLANE_DATABASE_URL || process.env.DATABASE_URL,
+    datasourceUrl: serverlessDbUrl(
+      process.env.CONTROL_PLANE_DATABASE_URL || process.env.DATABASE_URL
+    ),
     log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
   });
 

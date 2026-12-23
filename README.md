@@ -57,6 +57,8 @@ The bot gate is on by default and blocks command-line clients such as curl unles
 
 `SIGNING_KEY_SEED` is your issuer key. Keep it secret and keep it stable: anything you mint is signed with it, and its public half is the key verifiers trust. If you leave it unset in development, a new random key is made at every start and older signatures stop verifying.
 
+To run it on Vercel with a free Neon database instead, see [DEPLOY_VERCEL.md](DEPLOY_VERCEL.md).
+
 ### Keeping the signing key
 
 Whoever holds the signing key can mint files every verifier trusts, so keep it out of the repo and out of plain environment files on a shared server.

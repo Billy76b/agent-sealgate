@@ -1,5 +1,6 @@
 import { PrismaClient } from '../generated/tenantClient';
 import { controlPrisma } from './controlPlane';
+import { serverlessDbUrl } from './dbUrl';
 
 // LRU-style cache: userId -> { client, lastUsed }
 const clientCache = new Map<string, { client: PrismaClient; lastUsed: number }>();
@@ -38,7 +39,7 @@ export async function getTenantClient(userId: string): Promise<PrismaClient> {
   }
 
   const url = await resolveTenantUrl(userId);
-  const client = new PrismaClient({ datasourceUrl: url });
+  const client = new PrismaClient({ datasourceUrl: serverlessDbUrl(url) });
   clientCache.set(userId, { client, lastUsed: Date.now() });
   return client;
 }
