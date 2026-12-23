@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc && node -e \"require('fs').cpSync('src/generated','dist/generated',{recursive:true})\"",
+    "vercel-build": "npm run prisma:generate && node scripts/vercel-db-setup.js",
     "build:action": "tsc -p packages/agent-sealgate-action/tsconfig.json",
     "start": "node dist/server.js",
     "test": "jest --coverage --verbose",
@@ -83,7 +84,7 @@
     "typescript": "^5.9.3"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.0.0 <23"
   },
   "overrides": {
     "effect": "^3.22.6",
