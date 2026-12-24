@@ -31,6 +31,7 @@ It also gives agents an identity. An agent gets its own key, a named owner and a
 | `packages/agent-sealgate-verify` | Zero-dependency library: artifact verifier (`agent-sealgate-verify`) and agent signing and verifying (`agent-sealgate-verify/agent`) |
 | `packages/agent-sealgate-scan` | CLI that finds `*.sealgate.json` files and verifies them |
 | `packages/agent-sealgate-action` | GitHub Action wrapper around the same check (`npm run build:action` rebuilds its committed `dist/index.js`) |
+| `dashboard/` | The dashboard's pages: plain HTML, CSS and JavaScript modules, served at `/dashboard` |
 | `config/bots/` | Known bots (name pattern, IP range source, reverse-DNS domains) for the bot gate |
 | `scripts/update-bot-ranges.js` | Downloads each known bot's published IP ranges (`npm run bots:update`) |
 | `tests/` | Jest unit and integration tests |
@@ -110,6 +111,7 @@ The `api/` folder is an optional entry point for Vercel. You don't need it to ru
 
 ```bash
 npm run test:unit           # no database needed
+npm run test:ui             # the dashboard's pages, no database needed
 npm test                    # everything, with the 80% coverage check
 ```
 
@@ -269,6 +271,29 @@ The known bots are in `config/bots/known-bots.json`: Google's crawlers, Bingbot,
 **Plug-in detectors.** A module named in `BOT_GATE_PLUGINS` exports a detector (`{ name, inspect(ctx) }`), an array of them, or `createDetectors()`. Each detector sees every request the built-in checks let through, with the method, path, IP, User-Agent, headers, the agent if one signed, and the built-in decision. It returns `{ verdict: 'block', reason }` to refuse the request or `{ verdict: 'pass' }`. Detectors can only block, never let through something the built-in checks refused, so a faulty plug-in can't weaken the gate. The library's `checks` option works the same way.
 
 **What it doesn't catch.** A scraper that sends a normal browser User-Agent passes the gate. Catching those needs behavioural detection, which is what the plug-in point is for.
+
+## Dashboard
+
+Open `/dashboard` on your server and sign in with your Agent Sealgate email and password. It works on a phone, needs no build step and loads nothing from other sites.
+
+- **Overview:** which agents are in good standing, which are being refused or are about to be, and what the gate did lately.
+- **Agents:** each agent's seal, sealed files, keys and when it last passed. You can give an agent a new key, stop an old key or revoke the agent. A new key is made in your browser; its private half is shown once and never sent.
+- **Gate:** what was let through or refused, and why.
+- **Activity:** your account's audit entries, plus failed sign-ins on your email.
+- **Account:** replace your API key, sign out here or everywhere.
+
+Each agent's seal is drawn from its seal hash, so a reseal changes the picture. That is a memory aid; the hash is what gets checked.
+
+**Seeing the whole gate log.** Anyone who can register an account on your server could sign in, so by default an account sees gate decisions about its own agents only. To see every decision, put your account ID (shown on the Account page) in `DASHBOARD_OPERATOR_IDS` and restart.
+
+**What the gate log keeps.** Refusals, signed agents, known bots and allow-listed addresses, with the path, IP address and User-Agent. It never keeps ordinary browser visits or query strings. The same request within an hour is one row with a count, a flood is folded into one row, and rows are deleted after `GATE_LOG_DAYS` (30 by default, `0` keeps nothing). Checks made through `POST /api/agents/verify` are kept too. A site that checks agents by itself with pinned records doesn't report back, so those checks don't show.
+
+| Variable | What it does |
+| --- | --- |
+| `DASHBOARD_OPERATOR_IDS` | Comma-separated account IDs that may see every gate decision |
+| `GATE_LOG_DAYS` | Days to keep gate decisions. Default 30, `0` turns the log off |
+
+After updating from a version without the dashboard, run `npm run db:setup` once: it adds two tables, `DashboardSession` and `GateEvent`, and changes no existing ones.
 
 ## API overview
 

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { timingSafeEqual } from 'crypto';
 import { agentService } from '../services/agent.service';
 import { auditService } from '../services/audit.service';
+import { gateLog, describeTarget } from '../services/gateLog.service';
 import { AuthenticatedRequest, ErrorCode } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { AgentRequest } from '../middleware/agentSignature';
@@ -179,6 +180,19 @@ export class AgentsController {
         { method, url, headers, body },
         { expectedAuthority: hosts as string[] }
       );
+      // Only requests that name a registered agent are worth keeping: anyone can
+      // post junk here
+      if (result.agent) {
+        await gateLog.record({
+          source: 'VERIFY',
+          outcome: result.valid ? 'PASSED' : 'REFUSED',
+          reason: 'agent-signature',
+          detail: result.error ?? 'Valid agent signature',
+          agentId: result.agent.id,
+          method,
+          path: describeTarget(url),
+        });
+      }
       res.status(result.valid ? 200 : 401).json({ success: result.valid, data: result });
     } catch (err) {
       next(err);

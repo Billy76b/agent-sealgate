@@ -4,7 +4,7 @@ The repo deploys to Vercel as one serverless function (`api/index.ts`) that runs
 
 ## What the repo already does for Vercel
 
-- `vercel.json` installs with dev dependencies, runs `npm run vercel-build` (which builds both Prisma clients and, on a production build with a database connected, creates or updates the tables; Prisma refuses changes that would lose data, so those fail the build instead; `SKIP_DB_SETUP=true` turns this off), sends every path to the function, and ships the bot lists in `config/bots` and the generated tenant client with it. Functions may run up to 60 seconds.
+- `vercel.json` installs with dev dependencies, runs `npm run vercel-build` (which builds both Prisma clients and, on a production build with a database connected, creates or updates the tables; Prisma refuses changes that would lose data, so those fail the build instead; `SKIP_DB_SETUP=true` turns this off), sends every path to the function, and ships the bot lists in `config/bots`, the dashboard's pages in `dashboard` and the generated tenant client with it. Functions may run up to 60 seconds.
 - Both Prisma schemas build engines for your own machine and for Vercel (`rhel-openssl-3.0.x`).
 - On Vercel (the `VERCEL` variable is set), database URLs get a small pool (`connection_limit=3`, or `DB_CONNECTION_LIMIT`), a 15 second connect timeout so a sleeping free database can wake, and `pgbouncer=true` when the URL points at a pooler. Settings already in the URL are kept.
 - `npm run db:setup` uses `DATABASE_URL_UNPOOLED` when it is set, because schema changes need a direct connection. Neon's integration sets it.
@@ -24,6 +24,7 @@ The repo deploys to Vercel as one serverless function (`api/index.ts`) that runs
 5. Add the settings below with `vercel env add NAME production`. Mark every secret as Sensitive with `--sensitive`, so its value can't be read back from the dashboard or the API.
 6. Deploy: `vercel deploy --prod`. Vercel builds on its own machines, so the Linux engine is built there.
 7. Check it: `https://<your-project>.vercel.app/health` should answer 200.
+8. Open `https://<your-project>.vercel.app/dashboard` and sign in. To see every gate decision, copy the account ID from its Account page into `DASHBOARD_OPERATOR_IDS` and redeploy.
 
 ## Settings
 
@@ -42,10 +43,14 @@ Generate each secret with `node -e "console.log(require('crypto').randomBytes(32
 | `CORS_ORIGIN` | no | The site allowed to call the API from a browser, for example `https://your-project.vercel.app` |
 | `APP_URL`, `WEB_URL` | no | The public address of the server |
 | `TRUST_PROXY` | no | `1`. Vercel replaces `X-Forwarded-For` with the client's address, so one hop is right |
+| `DASHBOARD_OPERATOR_IDS` | no | Optional. Account IDs that may see every gate decision on the dashboard |
+| `GATE_LOG_DAYS` | no | Optional. Days to keep gate decisions, default 30 |
 | `REDIS_URL` | yes | Optional but recommended, see below |
 | LLM keys (`ANTHROPIC_API_KEY` and others) | yes | Optional, only for Generate, Studio and the LLM review layers |
 
 Leave `SIGNING_KEY_SEED_FILE` unset on Vercel: functions have no secret files, so use `SIGNING_KEY_SEED` as a Sensitive variable.
+
+The dashboard's pages live in `dashboard/`, not `public/`, on purpose: Vercel serves `public/` by itself, without the security headers this server adds.
 
 ## Limits to know about
 

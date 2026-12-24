@@ -86,3 +86,20 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export type GenerateInput = z.infer<typeof generateSchema>;
 export type ReviewInput = z.infer<typeof reviewSchema>;
 export type MintInput = z.infer<typeof mintSchema>;
+
+// Dashboard queries
+export const dashboardGateQuery = z.object({
+  range: z.enum(['24h', '7d', '30d']).default('7d'),
+  outcome: z.enum(['passed', 'refused']).optional(),
+  after: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+});
+
+export const dashboardAuditQuery = z.object({
+  after: z
+    .string()
+    .regex(/^[a-z0-9]{8,40}$/)
+    .optional(),
+});

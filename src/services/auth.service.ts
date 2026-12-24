@@ -6,6 +6,8 @@ import { neonService } from './neon.service';
 import { AppError } from '../middleware/errorHandler';
 import { ErrorCode } from '../types';
 
+let decoyHash: Promise<string> | undefined;
+
 export class AuthService {
   /** Register a user. apiKey is returned once and never stored. */
   async register(email: string, password: string): Promise<{ user: User; apiKey: string }> {
@@ -34,6 +36,10 @@ export class AuthService {
     // Find user
     const user = await userService.findByEmail(email);
     if (!user) {
+      // Do the same work as for a real account, so the reply time doesn't say
+      // which emails have one
+      decoyHash ??= hashPassword('no-such-account');
+      await comparePassword(password, await decoyHash);
       throw new AppError(401, 'Invalid credentials', ErrorCode.UNAUTHORIZED);
     }
 

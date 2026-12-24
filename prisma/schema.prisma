@@ -31,6 +31,7 @@ model User {
   tenantRegistry      TenantRegistry?
   artifactIndex       ArtifactIndex[]
   agents              Agent[]
+  dashboardSessions   DashboardSession[]
 
   @@index([email])
 }
@@ -270,4 +271,60 @@ model AgentArtifact {
 
   @@id([agentId, artifactId])
   @@index([artifactId])
+}
+
+// A signed-in browser on the dashboard. The browser holds a random token in an
+// httpOnly cookie; only the SHA-256 of it is stored, so a database leak does
+// not hand out working sessions.
+model DashboardSession {
+  tokenHash  String   @id
+  userId     String
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  expiresAt  DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+enum GateOutcome {
+  PASSED
+  REFUSED
+  // BOT_GATE_MODE=monitor: it would have been refused, but was let through
+  WOULD_REFUSE
+}
+
+enum GateSource {
+  // This server's own bot gate
+  GATE
+  // POST /api/agents/verify, asked by another service
+  VERIFY
+}
+
+// What the bot gate decided, for the dashboard. Repeats within an hour share
+// one row and add to count. Ordinary browser visits are never recorded.
+// agentId is what the request claimed; it is proven only when outcome is PASSED,
+// so there is deliberately no relation to Agent.
+model GateEvent {
+  id        String      @id
+  hour      DateTime
+  source    GateSource
+  outcome   GateOutcome
+  reason    String
+  detail    String?
+  agentId   String?
+  bot       String?
+  method    String
+  path      String
+  ipAddress String?
+  userAgent String?
+  count     Int         @default(1)
+  firstAt   DateTime    @default(now())
+  lastAt    DateTime    @default(now())
+
+  @@index([hour])
+  @@index([lastAt])
+  @@index([agentId, hour])
 }

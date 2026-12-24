@@ -78,6 +78,8 @@ export class PasswordResetService {
         where: { tokenHash },
         data: { usedAt: new Date() },
       }),
+      // Whoever was signed in with the old password is signed out
+      prisma.dashboardSession.deleteMany({ where: { userId: record.userId } }),
     ]);
   }
 }

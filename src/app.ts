@@ -20,6 +20,7 @@ import studioRoutes from './routes/studio.routes';
 import reviewsRoutes from './routes/reviews.routes';
 import agentsRoutes from './routes/agents.routes';
 import keysRoutes from './routes/keys.routes';
+import dashboardRoutes, { dashboardPages, isDashboardPath } from './routes/dashboard.routes';
 import { botGate } from './middleware/botGate';
 import { parseTrustProxy, proxyGuard } from './config/deploymentCheck';
 import { authService } from './services/auth.service';
@@ -51,8 +52,9 @@ app.use(
 );
 app.use(enforceHttps);
 
-// CORS
-app.use(corsMiddleware);
+// CORS. The dashboard is left out: only its own pages may call it, so it never
+// gets the headers that let another site read its replies.
+app.use((req, res, next) => (isDashboardPath(req.path) ? next() : corsMiddleware(req, res, next)));
 
 // Body parsing
 // Keep the raw body so signed agent requests can be checked against Content-Digest
@@ -111,6 +113,7 @@ app.use(
 
 // Static frontend
 app.use(express.static(path.join(__dirname, '../public')));
+app.use('/dashboard', dashboardPages);
 
 // Health check routes
 app.use('/health', healthRoutes);
@@ -128,6 +131,7 @@ app.use('/api/studio', studioRoutes);
 app.use('/api/reviews', reviewsRoutes);
 app.use('/api/agents', agentsRoutes);
 app.use('/api/keys', keysRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 
 // 404 handler
 app.use((_req, res) => {

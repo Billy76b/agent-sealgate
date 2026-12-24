@@ -9,6 +9,7 @@ import {
 } from '../services/botGate.service';
 import { autoRefreshFromEnv, startAutoRefresh } from '../services/botRangesRefresh';
 import { agentService, AgentService } from '../services/agent.service';
+import { gateLog, GateLogEntry } from '../services/gateLog.service';
 import { AgentRequest, toIncomingRequest } from './agentSignature';
 
 export interface BotGateMiddlewareOptions {
@@ -20,6 +21,8 @@ export interface BotGateMiddlewareOptions {
   skip?: (req: AgentRequest) => boolean | Promise<boolean>;
   /** Extra detectors that may veto a request. Default: BOT_GATE_PLUGINS. */
   detectors?: BotDetector[];
+  /** Where decisions are kept for the dashboard. Default: the GateEvent table. */
+  record?: (entry: GateLogEntry) => Promise<void>;
 }
 
 let shared: BotGate | null = null;
@@ -59,6 +62,7 @@ function pluginDetectors(): BotDetector[] {
  */
 export function botGate(options: BotGateMiddlewareOptions = {}) {
   const agents = options.agents ?? agentService;
+  const record = options.record ?? ((entry: GateLogEntry) => gateLog.record(entry));
   return async (req: AgentRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
       const mode = options.mode ?? modeFromEnv();
@@ -66,6 +70,8 @@ export function botGate(options: BotGateMiddlewareOptions = {}) {
       if (options.skip && (await options.skip(req))) return next();
 
       let block: string | null = null;
+      // Why it was refused, and who it claimed to be. A refused claim is unproven.
+      let refusal: { reason: string; agentId?: string; bot?: string } = { reason: 'detector' };
       let decision:
         | BotDecision
         | { allow: true; reason: 'agent-signature'; message: string }
@@ -79,6 +85,7 @@ export function botGate(options: BotGateMiddlewareOptions = {}) {
           // A key this server does not know may still be a known bot: that case
           // falls through to the name and IP check below.
           block = `Agent signature rejected: ${result.error}`;
+          refusal = { reason: 'agent-signature', agentId: result.agent?.id };
         }
       }
 
@@ -86,7 +93,10 @@ export function botGate(options: BotGateMiddlewareOptions = {}) {
         const gate = options.gate ?? getBotGate();
         const d = await gate.decide(String(req.headers['user-agent'] ?? ''), req.ip);
         if (d.allow) decision = d;
-        else block = d.message;
+        else {
+          block = d.message;
+          refusal = { reason: d.reason, bot: d.bot };
+        }
       }
 
       if (!block && decision) {
@@ -106,7 +116,35 @@ export function botGate(options: BotGateMiddlewareOptions = {}) {
           }
         }
       }
-      if (!block) return next();
+      const seen = {
+        source: 'GATE' as const,
+        method: req.method,
+        path: req.path,
+        ip: req.ip,
+        userAgent: String(req.headers['user-agent'] ?? ''),
+      };
+      if (!block) {
+        if (decision && decision.reason !== 'human') {
+          await record({
+            ...seen,
+            outcome: 'PASSED',
+            reason: decision.reason,
+            detail: decision.message,
+            agentId: req.agent?.id,
+            bot: 'bot' in decision ? decision.bot : undefined,
+          });
+        }
+        return next();
+      }
+      await record({
+        ...seen,
+        ...refusal,
+        outcome: mode === 'monitor' ? 'WOULD_REFUSE' : 'REFUSED',
+        detail: block,
+        // A detector refused a request that had already proved who it was
+        agentId: refusal.agentId ?? req.agent?.id,
+        bot: refusal.bot ?? (decision && 'bot' in decision ? decision.bot : undefined),
+      });
 
       if (mode === 'monitor') {
         console.warn(

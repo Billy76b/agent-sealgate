@@ -1,6 +1,6 @@
 # Agent Sealgate threat model (draft)
 
-Written from the code as it stands on December 18, 2026. Each point names where in the code it comes from, so it can be checked and updated as the code changes.
+Written from the code as it stands on December 24, 2026. Each point names where in the code it comes from, so it can be checked and updated as the code changes.
 
 ## What Agent Sealgate is protecting
 
@@ -49,6 +49,12 @@ Written from the code as it stands on December 18, 2026. Each point names where 
 | Floods and guessing on the open endpoints | Per-IP limits on the public check endpoints (`PUBLIC_RATE_LIMIT`, 120 a minute by default) and on sign-up, login and password reset (`AUTH_RATE_LIMIT`, 10 a minute) | `ipRateLimit` in `src/middleware/rateLimit.ts` |
 | A client fakes its IP with `X-Forwarded-For` | `TRUST_PROXY=true` is refused in production unless `TRUST_PROXY_ALLOW_ALL=true`; the server warns when it sees forwarded headers that don't fit its setting | `src/config/deploymentCheck.ts`, `src/app.ts` |
 | Basic web attacks on the API | helmet headers, HTTPS redirect, CORS, 1 MB body limit, rate limiting, input validation | `src/app.ts`, middleware |
+| A dashboard session is stolen or forged | The session is a random token in an `httpOnly`, `SameSite=Strict`, `__Host-` cookie; the database keeps only its hash. It ends after 12 hours, after an hour without use, on sign-out and on a password reset | `src/services/dashboardSession.service.ts` |
+| Another site, or a sibling subdomain, uses a signed-in browser to call the dashboard | Every dashboard call must come from the dashboard's own origin (`Sec-Fetch-Site`, or `Origin` in older browsers) and changes must be JSON. The dashboard is left out of CORS, so `CORS_ORIGIN` never opens it | `sameOriginOnly` in `src/middleware/dashboardGuard.ts` |
+| An unlocked phone is used to revoke an agent or take a key | Revoking, key changes and API key replacement ask for the password again, five tries a minute | `confirmPassword` in `src/middleware/dashboardGuard.ts` |
+| A hostile agent name, path or User-Agent runs as code in the dashboard | Pages build text nodes and never parse HTML. The page's Content Security Policy allows only this server's own script files and turns on Trusted Types with no policy, so browsers that support it refuse text-to-HTML outright | `dashboard/js/dom.js`, `src/routes/dashboard.routes.ts`, `tests/ui` |
+| One account reads another's agents or the server's visitor log | Every query is limited to the signed-in account. The whole gate log is only for account IDs in `DASHBOARD_OPERATOR_IDS` (IDs, because anyone can register an unused email) | `src/services/dashboard.service.ts` |
+| A flood of bots fills the database through the gate log | Repeats share a row, each process adds at most 250 rows an hour and 120 writes a minute, and old rows are deleted | `src/services/gateLog.service.ts` |
 
 ## What it does not protect against (today)
 
@@ -73,6 +79,8 @@ These are the honest limits. Several are fixable and are listed as to-dos below.
 16. **`TRUST_PROXY` still has to match the setup.** Behind a proxy without it, every visitor shares the proxy's IP. With a hop count that is too high, a client can still fake its IP in `X-Forwarded-For` and pass the crawler IP check. The server refuses `true` in production and logs a warning when the traffic looks wrong, but it can't know your network.
 17. **Rate limits are per IP address.** They slow one client down but not a spread-out flood from many addresses; put a CDN or firewall in front for that. Without Redis each server counts on its own.
 18. **Plug-in detectors are trusted code.** They run inside the server. They can only block a request, never let one through, but a faulty one can block everyone.
+19. **The gate log is a record of claims, and not a complete one.** A refused request that names an agent only claims to be it, and the dashboard says so. Floods are folded together, a process that stops may lose the last few counts, and sites that check agents with pinned records don't report back.
+20. **The dashboard has a password and no second factor.** Someone who knows the password can sign in and make every change. Failed sign-ins show under Activity. The IP addresses shown there come from `X-Forwarded-For`, which a client can fake when no proxy in front replaces it.
 
 ## Assumptions
 

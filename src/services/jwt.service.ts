@@ -143,9 +143,11 @@ export class JWTService {
   }
 
   /**
-   * Revoke all refresh tokens for a user (logout from all devices)
+   * Revoke all refresh tokens and dashboard sessions for a user (logout from
+   * all devices)
    */
   async revokeAllUserTokens(userId: string): Promise<void> {
+    await prisma.dashboardSession.deleteMany({ where: { userId } });
     await prisma.refreshToken.updateMany({
       where: {
         userId,

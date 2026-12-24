@@ -22,6 +22,9 @@ process.env.BOT_GATE_MODE = 'off';
 process.env.PUBLIC_RATE_LIMIT = '0';
 process.env.AUTH_RATE_LIMIT = '0';
 
+// The gate log writes to the database; its own suites turn it on.
+process.env.GATE_LOG_DAYS = '0';
+
 // Increase timeout for integration tests
 jest.setTimeout(10000);
 
