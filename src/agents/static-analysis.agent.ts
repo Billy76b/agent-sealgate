@@ -2,6 +2,7 @@ import { ArtifactType } from '../generated/tenantClient';
 import { ReviewFinding } from '../types/artifact.types';
 import { AgentInput, AgentResult, ISecurityAgent } from './types';
 import { Sanitizer } from '../utils/sanitize';
+import { commandFindings, hiddenText, markdownFindings, plainView } from '../utils/markdownRules';
 
 // Bidirectional controls can make text read differently from how it runs ("Trojan Source")
 const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/;
@@ -134,10 +135,12 @@ export class StaticAnalysisAgent implements ISecurityAgent {
   async run(input: AgentInput): Promise<AgentResult> {
     const { code, parsed, type } = input;
     const findings: ReviewFinding[] = [];
+    const format = input.format ?? 'JSON';
+    const isJson = format === 'JSON';
 
     // Invalid JSON is flagged HIGH but pattern scans still run on the raw string.
     // An artifact with eval() in non-JSON text is still dangerous.
-    if (parsed === null) {
+    if (isJson && parsed === null) {
       findings.push({
         severity: 'HIGH',
         category: 'INVALID_JSON',
@@ -161,10 +164,17 @@ export class StaticAnalysisAgent implements ISecurityAgent {
       });
     }
 
+    // Tag characters and variation selectors can carry a hidden message
+    findings.push(
+      ...hiddenText(code).filter((f) => f.severity === 'HIGH' && !BIDI_CONTROLS.test(code))
+    );
+
     // Pattern scans run on the raw text and on the normalized text, so
     // look-alike letters and hidden characters can't split a keyword.
     const normalized = scanText(code);
     const texts = normalized === code ? [code] : [code, normalized];
+    // Markdown can split a phrase with bold marks, comments or HTML codes
+    if (format === 'MARKDOWN') texts.push(plainView(normalized));
     const patternFindings: ReviewFinding[] = [];
     for (const text of texts) {
       patternFindings.push(...scanString(text, CODE_EXEC_RULES));
@@ -172,7 +182,16 @@ export class StaticAnalysisAgent implements ISecurityAgent {
       patternFindings.push(...scanString(text, XSS_PATTERNS));
       patternFindings.push(...scanString(text, SQL_INJECTION_PATTERNS));
     }
-    findings.push(...dedupe(patternFindings));
+    // Instructions often mention eval or localStorage, so in Markdown those warn
+    const softened =
+      format === 'MARKDOWN'
+        ? patternFindings.map((f) =>
+            f.category === 'CODE_EXECUTION' || f.category === 'DATA_EXFILTRATION'
+              ? { ...f, severity: 'MEDIUM' as const }
+              : f
+          )
+        : patternFindings;
+    findings.push(...dedupe(softened));
 
     // Prompt injection — one finding per category
     if (texts.some((t) => PROMPT_INJECTION_PATTERNS.some((pattern) => pattern.test(t)))) {
@@ -183,8 +202,17 @@ export class StaticAnalysisAgent implements ISecurityAgent {
       });
     }
 
-    // Structural checks only run when we have a parsed object
-    if (parsed === null) {
+    if (format === 'MARKDOWN') {
+      for (const f of markdownFindings(code, type as string)) {
+        if (!findings.some((o) => o.category === f.category && f.severity !== 'INFO'))
+          findings.push(f);
+      }
+    } else if (format === 'TEXT') {
+      findings.push(...commandFindings(code));
+    }
+
+    // Structural checks only run on a parsed JSON object
+    if (!isJson || parsed === null) {
       const verdict = verdictFromFindings(findings);
       const reasons = findings.map((f) => f.description);
       return { verdict, confidence: 1.0, reasons, findings };

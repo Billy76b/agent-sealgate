@@ -3,7 +3,11 @@
   "version": "1.0.0",
   "description": "CLI scanner for Agent Sealgate artifact verification — verify Ed25519 signatures and revocation status",
   "bin": {
-    "agent-sealgate-scan": "./bin/sealgate-scan.js"
+    "agent-sealgate-scan": "./bin/sealgate-scan.js",
+    "sealgate-seal": "./bin/sealgate-seal.js"
+  },
+  "dependencies": {
+    "agent-sealgate-verify": "^1.0.0"
   },
   "files": [
     "bin/"

@@ -252,8 +252,17 @@ export class SignatureService {
     signatureBase64: string,
     publicKeyBase64: string
   ): boolean {
+    return this.verifyMessage(
+      SignatureService.canonical(artifact),
+      signatureBase64,
+      publicKeyBase64
+    );
+  }
+
+  /** Verify an exact signed message against a trusted issuer key. */
+  verifyMessage(message: string, signatureBase64: string, publicKeyBase64: string): boolean {
     if (!this.isTrustedPublicKey(publicKeyBase64)) return false;
-    return this.verify(SignatureService.canonical(artifact), signatureBase64, publicKeyBase64);
+    return this.verify(message, signatureBase64, publicKeyBase64);
   }
 }
 

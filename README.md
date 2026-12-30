@@ -141,11 +141,55 @@ node /path/to/agent-sealgate/packages/agent-sealgate-scan/bin/sealgate-scan.js .
 # add --api-url http://localhost:3000 to also check revocation against your server
 ```
 
-**Revocation needs your server's address.** There is no central Agent Sealgate service. Signature checks work fully offline. To also check whether an artifact was revoked, point the verifier at your own server: `apiUrl` in the library, `--api-url` or `SEALGATE_API_URL` for the CLI, or the Action's `api-url` input. Without one, revocation is skipped with a warning. Use `requireRevocation: true` (library) or `--strict-revocation` (CLI) to fail instead. The CLI accepts plain `http://` only for `localhost`; anything else must be `https://`.
+**Revocation needs your server's address.** There is no central Agent Sealgate service. Signature checks work fully offline. To also check whether an artifact was revoked, point the verifier at your own server: `apiUrl` in the library, `--api-url` or `SEALGATE_API_URL` for the CLI, or the Action's `api-url` input. Without one, revocation is skipped with a warning. Use `requireRevocation: true` (library) or `--strict-revocation` (CLI) to fail instead. With an address set, a check that can't get an answer fails (`--lenient-revocation` lets the CLI pass it). The CLI accepts plain `http://` only for `localhost`; anything else must be `https://`.
 
 **Trusted keys are required.** A manifest's own `publicKey` is never trusted on its say-so. Verification only passes when that key matches one you configured (the `trustedKeys` option, `--trusted-key`, `--trusted-keys-file`, the Action's `trusted-keys` input, or `SEALGATE_TRUSTED_KEYS`). With no keys configured, verification fails closed. New manifests use signature version 2, which also signs the artifact ID; version 1 manifests are rejected unless you turn legacy support on (`allowLegacy`, `--allow-legacy=true`, or the Action's `allow-legacy`).
 
 **Set trusted users on a shared server.** Anyone who can sign up to a server can have it seal a file, so its key alone doesn't say who sealed it. List the userIds you accept: the `trustedUsers` option, `--trusted-user`, the Action's `trusted-users` input, or `SEALGATE_TRUSTED_USERS`. The CLI and Action also check that `X.sealgate.json` matches the file `X` next to it. See the threat model.
+
+## Sealing agent files
+
+Markdown and text files are sealed exactly as they are: the file is never changed, and the seal is written next to it as `<file>.sealgate.json`.
+
+```bash
+export SEALGATE_API_URL=https://your-sealgate.example SEALGATE_API_KEY=<your key>
+node /path/to/agent-sealgate/packages/agent-sealgate-scan/bin/sealgate-seal.js CLAUDE.md --trusted-key <issuer public key>
+```
+
+The command shows what the review found. A file with a HIGH finding can't be sealed; MEDIUM warnings must be accepted, and the accepted list is signed into the seal. These files are recognised by path:
+
+| File | Type |
+| --- | --- |
+| `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `.github/copilot-instructions.md` | Instructions |
+| `.claude/rules/**/*.md`, `.cursor/rules/**/*.mdc`, `.github/instructions/**/*.instructions.md` | Rule |
+| `.claude/commands/**/*.md`, `.github/prompts/*.prompt.md`, `.gemini/commands/**/*.toml` | Command |
+| `.claude/agents/**/*.md`, `.github/agents/*.md` | Sub-agent |
+| `SKILL.md` | Skill (the seal covers this one file only) |
+| `.mcp.json` | MCP server |
+
+For any other file, pass `--type OTHER --platform ANY --format MARKDOWN` (or `TEXT`). The **Generate** endpoint still makes JSON only.
+
+Sealed text uses LF line endings. A Windows copy with CRLF still passes, and the check says so. To keep checkouts identical, add to `.gitattributes`:
+
+```
+*.md text eol=lf
+*.mdc text eol=lf
+```
+
+In CI, require a seal on every agent file, so that deleting a seal can't hide a change:
+
+```yaml
+- uses: Billy76b/agent-sealgate/packages/agent-sealgate-action@main
+  with:
+    trusted-keys: <issuer public key>
+    trusted-users: <your userId>
+    api-url: https://your-sealgate.example
+    scan-path: .
+    require-agent-files: 'true'
+    strict-path: 'true'
+```
+
+The CLI has the same options: `--require-agent-files`, `--require <path>`, `--strict-path`.
 
 ## Agent identity
 
@@ -163,7 +207,7 @@ So the identity is more than a key. If someone edits the agent's instructions, i
 const agent = require('agent-sealgate-verify/agent');
 
 const keys = agent.generateAgentKeys();             // keep keys.privateKey secret
-const files = [{ artifactId: '<id from /api/mint>', path: '.claude/commands/deploy.json' }];
+const files = [{ artifactId: '<id from /api/mint>', path: '.claude/commands/deploy.md' }];
 const { sealHash } = agent.computeSeal(files);
 const details = { publicKey: keys.publicKey, owner: 'Acme Ops', name: 'deploy-bot', sealHash };
 

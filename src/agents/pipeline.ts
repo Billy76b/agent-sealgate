@@ -86,25 +86,6 @@ export class SecurityPipeline {
       };
     }
 
-    // ── Known-good fast path ─────────────────────────────────────────────────
-    // If L5 confirms the artifact is an exact match to a previously minted artifact,
-    // the bytes are identical — skip Phase B entirely regardless of Studio setting.
-    // This saves two LLM calls on every re-submission of an already-verified artifact.
-    const isKnownGood = l5.reasons.some((r) => r.includes('previously minted'));
-    if (isKnownGood) {
-      return {
-        verdict: 'PASS',
-        l1,
-        l5,
-        lakeraCheck,
-        azureCheck,
-        openaiCheck,
-        vtCheck,
-        pipelineMs: Date.now() - start,
-        shortCircuited: false,
-      };
-    }
-
     // ── Phase B (Studio only) ────────────────────────────────────────────────
     if (!studioEnabled) {
       const finalVerdict: AgentVerdict = [

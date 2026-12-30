@@ -24,6 +24,28 @@ inputs:
       the trusted key belongs to a shared server with open sign-up.
     required: false
     default: ''
+  revoked-keys:
+    description: Issuer public keys to refuse even if listed in trusted-keys
+    required: false
+    default: ''
+  require-agent-files:
+    description: >-
+      Fail when an agent file (CLAUDE.md, AGENTS.md, rules, commands, sub-agents,
+      skills, .mcp.json) has no seal
+    required: false
+    default: 'false'
+  require:
+    description: Newline-separated repo paths that must be sealed
+    required: false
+    default: ''
+  root:
+    description: Repo root for sealed paths (default is the nearest folder with .git)
+    required: false
+    default: ''
+  strict-path:
+    description: Fail a sealed file that has moved since it was sealed
+    required: false
+    default: 'false'
   scan-path:
     description: Directory to scan for artifact manifest files
     required: false

@@ -3,6 +3,9 @@ import { TenantPrismaClient } from '../types';
 import { ReviewFinding, ReviewResult } from '../types/artifact.types';
 import { securityPipeline } from '../agents/pipeline';
 import { AgentVerdict } from '../agents/types';
+import { sealText } from '../utils/sealFormat';
+import { AppError } from '../middleware/errorHandler';
+import { ErrorCode } from '../types';
 
 // Inline summary of the pipeline result — returned alongside ReviewResult so
 // callers (e.g. StudioService) don't need a second DB round-trip to read it back.
@@ -69,15 +72,27 @@ export class ReviewService {
       type: ArtifactType;
       platform: Platform;
       code: string;
+      format?: 'JSON' | 'MARKDOWN' | 'TEXT';
       studioEnabled?: boolean; // when true, forces Phase B+C regardless of env flag
     }
   ): Promise<{ recordId: string; result: ReviewResult; scanSummary: ScanSummary }> {
     // Parse JSON once — passed into the pipeline so agents don't re-parse
+    const format = data.format ?? 'JSON';
+    let code = data.code;
     let parsed: Record<string, unknown> | null = null;
-    try {
-      parsed = JSON.parse(data.code);
-    } catch {
-      // L1 will BLOCK on null parsed — pipeline handles this correctly
+    if (format === 'JSON') {
+      try {
+        parsed = JSON.parse(code);
+      } catch {
+        // L1 will BLOCK on null parsed — pipeline handles this correctly
+      }
+    } else {
+      // What is reviewed is exactly what gets signed
+      try {
+        code = sealText(code);
+      } catch (err) {
+        throw new AppError(400, (err as Error).message, ErrorCode.VALIDATION_ERROR);
+      }
     }
 
     // Run the security pipeline.
@@ -86,7 +101,8 @@ export class ReviewService {
     const studioEnabled = data.studioEnabled ?? process.env.ENABLE_SEMANTIC_SCAN === 'true';
     const pipelineResult = await securityPipeline.run(
       {
-        code: data.code,
+        code,
+        format,
         type: data.type as string,
         platform: data.platform as string,
         userId: data.userId,
@@ -119,7 +135,8 @@ export class ReviewService {
           userId: data.userId,
           platform: data.platform,
           artifactType: data.type,
-          code: data.code,
+          code,
+          format,
           status,
           riskScore,
           findings: findings as object[],

@@ -44,7 +44,11 @@ afterEach(() => {
 describe('GeneratorService', () => {
   const gen = new GeneratorService();
 
-  it.each(Object.values(ArtifactType))('generates a %s with provenance', async (type) => {
+  // INSTRUCTIONS, RULE and OTHER can be sealed but not generated
+  const generated = Object.values(ArtifactType).filter(
+    (t) => !['INSTRUCTIONS', 'RULE', 'OTHER'].includes(t)
+  );
+  it.each(generated)('generates a %s with provenance', async (type) => {
     delete process.env.PROVENANCE_HMAC_KEY;
     providerGenerate.mockResolvedValue(reply('{"name":"x"}'));
     const r = await gen.generate(type as ArtifactType, 'do a thing');

@@ -5,6 +5,7 @@ const mockReview = {
   id: 'review_1',
   userId: 'user_1',
   platform: 'CLAUDE_CODE',
+  format: 'JSON',
   artifactType: 'SLASH_COMMAND',
   code: '{"name":"deploy","description":"Deploy","prompt":"Run it"}',
   status: 'PASSED',
@@ -24,7 +25,10 @@ const mockSignArtifact = jest.fn().mockReturnValue({ signature: 'sig123', public
 // and returns whatever the callback returns, matching Prisma's $transaction(async tx => ...) API.
 const mockTx = {
   artifact: { create: jest.fn().mockResolvedValue(mockArtifact) },
-  reviewRecord: { update: jest.fn().mockResolvedValue({}) },
+  reviewRecord: {
+    update: jest.fn().mockResolvedValue({}),
+    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+  },
   usageRecord: { upsert: jest.fn().mockResolvedValue({}) },
 };
 
@@ -68,6 +72,7 @@ beforeEach(() => {
   mockSignArtifact.mockReturnValue({ signature: 'sig123', publicKey: 'pub123' });
   mockTx.artifact.create.mockResolvedValue(mockArtifact);
   mockTx.reviewRecord.update.mockResolvedValue({});
+  mockTx.reviewRecord.updateMany.mockResolvedValue({ count: 1 });
   mockTx.usageRecord.upsert.mockResolvedValue({});
 });
 
@@ -119,11 +124,12 @@ describe('MintService', () => {
 
       // artifact created inside transaction
       expect(mockTx.artifact.create).toHaveBeenCalledTimes(1);
-      // review updated with mintedAt AND mintedId in single update (not two)
+      // claimed once, then linked to the artifact
+      expect(mockTx.reviewRecord.updateMany).toHaveBeenCalledTimes(1);
       expect(mockTx.reviewRecord.update).toHaveBeenCalledTimes(1);
       expect(mockTx.reviewRecord.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ mintedAt: expect.any(Date), mintedId: 'artifact_1' }),
+          data: expect.objectContaining({ mintedId: 'artifact_1' }),
         })
       );
       // usage upsert inside transaction

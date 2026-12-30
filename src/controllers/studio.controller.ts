@@ -349,8 +349,8 @@ export class StudioController {
         expected.length > 0 &&
         provided.length === expected.length &&
         timingSafeEqual(provided, expected);
-      if (!valid) {
-        throw new AppError(403, 'Admin secret required', ErrorCode.FORBIDDEN);
+      if (!valid && !req.user) {
+        throw new AppError(403, 'Admin secret or owner API key required', ErrorCode.FORBIDDEN);
       }
       if (!req.tenantDb) {
         throw new AppError(404, 'Artifact not found', ErrorCode.NOT_FOUND);
@@ -367,16 +367,22 @@ export class StudioController {
         throw new AppError(404, 'Artifact not found', ErrorCode.NOT_FOUND);
       }
 
+      if (!valid && artifact.userId !== req.user!.id) {
+        throw new AppError(403, 'You can only revoke your own files', ErrorCode.FORBIDDEN);
+      }
+
       const sha256 = hashArtifact(artifact.code);
 
       await Promise.all([
-        // Flag fingerprint as KNOWN_BAD — blocks all future identical scans
-        fingerprintService.store(req.tenantDb, {
-          sha256,
-          verdict: 'KNOWN_BAD',
-          source: 'MANUAL_FLAG',
-          artifactId: artifact.id,
-        }),
+        // Only the admin blocks the content itself: an owner revoking their copy
+        // must not stop other accounts from sealing the same text
+        valid &&
+          fingerprintService.store(req.tenantDb, {
+            sha256,
+            verdict: 'KNOWN_BAD',
+            source: 'MANUAL_FLAG',
+            artifactId: artifact.id,
+          }),
         // Mark the artifact itself as unverified
         req.tenantDb.artifact.update({
           where: { id: artifactId },
@@ -398,8 +404,9 @@ export class StudioController {
           artifactId,
           sha256,
           revoked: true,
-          message:
-            'Artifact fingerprint flagged as KNOWN_BAD. All future identical submissions will be blocked.',
+          message: valid
+            ? 'Artifact fingerprint flagged as KNOWN_BAD. All future identical submissions will be blocked.'
+            : 'Your sealed file is revoked.',
         },
       };
 

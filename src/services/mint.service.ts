@@ -9,6 +9,8 @@ import { MintResult } from '../types/artifact.types';
 import { signProvenance } from '../utils/provenanceHmac';
 import { artifactIndexService } from './artifactIndex.service';
 import { contentHash } from '../utils/agentSignature';
+import { canonicalV3, SealedReview } from '../utils/sealFormat';
+import { ReviewFinding } from '../types/artifact.types';
 
 const CERT_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
 
@@ -54,6 +56,8 @@ export class MintService {
       userId: string;
       reviewId: string;
       label?: string;
+      path?: string;
+      acceptFindings?: string[];
     }
   ): Promise<MintResult> {
     // Load the review record
@@ -76,14 +80,57 @@ export class MintService {
 
     const artifactId = createId();
     const timestamp = new Date().toISOString();
-    const code = buildCode(review, data.label, timestamp);
-    const { signature, publicKey } = signatureService.signArtifact({
-      artifactId,
-      code,
-      type: review.artifactType as ArtifactType,
-      userId: data.userId,
-      timestamp,
-    });
+
+    // Markdown and text are signed exactly as reviewed, with their path and the
+    // warnings the owner accepted. JSON keeps its provenance block and version 2.
+    let code = review.code;
+    let sealed: { path: string; review: SealedReview } | null = null;
+    let signature: string;
+    let publicKey: string;
+    if (review.format === 'JSON') {
+      code = buildCode(review, data.label, timestamp);
+      ({ signature, publicKey } = signatureService.signArtifact({
+        artifactId,
+        code,
+        type: review.artifactType as ArtifactType,
+        userId: data.userId,
+        timestamp,
+      }));
+    } else {
+      if (!data.path) {
+        throw new AppError(400, 'path is required for this file', ErrorCode.VALIDATION_ERROR);
+      }
+      const findings = (review.findings ?? []) as unknown as ReviewFinding[];
+      const warned = [
+        ...new Set(findings.filter((f) => f.severity === 'MEDIUM').map((f) => f.category)),
+      ];
+      const missing = warned.filter((c) => !data.acceptFindings?.includes(c));
+      if (missing.length) {
+        throw new AppError(
+          422,
+          `Accept these warnings to seal the file (acceptFindings): ${missing.join(', ')}`,
+          ErrorCode.VALIDATION_ERROR
+        );
+      }
+      sealed = {
+        path: data.path,
+        review: { id: review.id, status: review.status, accepted: warned.sort() },
+      };
+      publicKey = signatureService.getPublicKey();
+      signature = signatureService.sign(
+        canonicalV3({
+          artifactId,
+          format: review.format,
+          type: review.artifactType,
+          platform: review.platform,
+          path: sealed.path,
+          code,
+          userId: data.userId,
+          timestamp,
+          review: sealed.review,
+        })
+      );
+    }
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -96,6 +143,14 @@ export class MintService {
     // Atomicity gain: if any step fails, no partial state — quota is never
     // incremented without a corresponding artifact record.
     const artifact = await db.$transaction(async (tx) => {
+      // Claim the review first, so two requests at once can't both mint it
+      const { count } = await tx.reviewRecord.updateMany({
+        where: { id: review.id, mintedAt: null },
+        data: { mintedAt: new Date() },
+      });
+      if (count === 0) {
+        throw new AppError(409, 'This review record has already been minted', ErrorCode.CONFLICT);
+      }
       const created = await tx.artifact.create({
         data: {
           id: artifactId,
@@ -105,6 +160,12 @@ export class MintService {
           platform: review.platform,
           operation: Operation.MINT,
           code,
+          format: review.format,
+          ...(sealed && {
+            path: sealed.path,
+            signatureVersion: 3,
+            sealedReview: sealed.review as object,
+          }),
           prompt: null,
           provider: Provider.EXTERNAL,
           model: 'external',
@@ -118,7 +179,7 @@ export class MintService {
 
       await tx.reviewRecord.update({
         where: { id: review.id },
-        data: { mintedAt: new Date(), mintedId: created.id },
+        data: { mintedId: created.id },
       });
 
       await tx.usageRecord.upsert({
@@ -183,7 +244,8 @@ export class MintService {
       contentHash: contentHash(code),
       signature,
       publicKey,
-      signatureVersion: 2 as const,
+      signatureVersion: sealed ? (3 as const) : (2 as const),
+      ...(sealed && { format: review.format, path: sealed.path, review: sealed.review }),
       timestamp,
       platform: review.platform,
       type: review.artifactType,

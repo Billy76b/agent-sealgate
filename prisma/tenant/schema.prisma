@@ -19,6 +19,9 @@ enum ArtifactType {
   GPT_ACTION
   GEMINI_EXTENSION
   GEMINI_PROMPT
+  INSTRUCTIONS
+  RULE
+  OTHER
 }
 
 enum Provider {
@@ -33,6 +36,10 @@ enum Platform {
   CLAUDE_CODE
   CHATGPT
   GEMINI
+  CURSOR
+  COPILOT
+  CODEX
+  ANY
 }
 
 enum Operation {
@@ -58,6 +65,11 @@ model Artifact {
   platform     Platform     @default(CLAUDE_CODE)
   operation    Operation    @default(GENERATE)
   code         String       @db.Text
+  // JSON, MARKDOWN or TEXT. The last three fields are set for MARKDOWN and TEXT only.
+  format           String   @default("JSON")
+  path             String?
+  signatureVersion Int?
+  sealedReview     Json?
   prompt       String?      @db.Text
   provider     Provider     @default(ANTHROPIC)
   model        String
@@ -85,6 +97,7 @@ model ReviewRecord {
   platform     Platform
   artifactType ArtifactType
   code         String       @db.Text
+  format       String       @default("JSON")
   status       ReviewStatus
   riskScore    Int
   findings     Json

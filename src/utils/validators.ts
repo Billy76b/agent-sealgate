@@ -28,6 +28,19 @@ const ARTIFACT_TYPES = [
   'GEMINI_PROMPT',
 ] as const;
 
+// Types that can be reviewed and sealed but not generated
+export const SEALABLE_TYPES = [...ARTIFACT_TYPES, 'INSTRUCTIONS', 'RULE', 'OTHER'] as const;
+export const PLATFORMS = [
+  'CLAUDE_CODE',
+  'CHATGPT',
+  'GEMINI',
+  'CURSOR',
+  'COPILOT',
+  'CODEX',
+  'ANY',
+] as const;
+export const FORMATS = ['JSON', 'MARKDOWN', 'TEXT'] as const;
+
 // Generation schemas
 export const generateSchema = z.object({
   type: z.enum(ARTIFACT_TYPES, {
@@ -46,23 +59,46 @@ export const generateSchema = z.object({
 });
 
 // Review schema — for externally sourced artifacts
-export const reviewSchema = z.object({
-  type: z.enum(ARTIFACT_TYPES, {
-    error: () => `Invalid artifact type. Choose: ${ARTIFACT_TYPES.join(', ')}`,
-  }),
-  platform: z.enum(['CLAUDE_CODE', 'CHATGPT', 'GEMINI'], {
-    error: () => 'Invalid platform. Choose: CLAUDE_CODE, CHATGPT, GEMINI',
-  }),
-  code: z
-    .string()
-    .min(10, 'Artifact code must be at least 10 characters')
-    .max(50000, 'Artifact code must not exceed 50 000 characters'),
-});
+export const reviewSchema = z
+  .object({
+    type: z.enum(SEALABLE_TYPES, {
+      error: () => `Invalid artifact type. Choose: ${SEALABLE_TYPES.join(', ')}`,
+    }),
+    platform: z.enum(PLATFORMS, {
+      error: () => `Invalid platform. Choose: ${PLATFORMS.join(', ')}`,
+    }),
+    format: z.enum(FORMATS).default('JSON'),
+    code: z.string().min(1, 'Artifact code is required'),
+  })
+  .superRefine((v, ctx) => {
+    const [min, max] = v.format === 'JSON' ? [10, 50000] : [1, 200000];
+    if (v.code.length < min || v.code.length > max) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['code'],
+        message: `Artifact code must be ${min} to ${max} characters`,
+      });
+    }
+  });
+
+/** A repo-relative path, as it is signed into a Markdown or text seal. */
+const sealPath = z
+  .string()
+  .min(1)
+  .max(400)
+  .refine(
+    (p) =>
+      !/^([/~]|[A-Za-z]:)|\\|(^|\/)\.\.?(\/|$)|\/\/|\/$/.test(p) &&
+      !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(p),
+    'path must be relative to the repo, with forward slashes and no hidden characters'
+  );
 
 // Mint schema — signs a reviewed artifact
 export const mintSchema = z.object({
   reviewId: z.string().min(1, 'reviewId is required'),
   label: z.string().max(200).optional(),
+  path: sealPath.optional(),
+  acceptFindings: z.array(z.string().max(60)).max(30).optional(),
 });
 
 // Password reset schemas

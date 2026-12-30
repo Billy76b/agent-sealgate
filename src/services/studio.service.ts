@@ -25,6 +25,8 @@ function platformForType(type: ArtifactType): Platform {
     case ArtifactType.GEMINI_EXTENSION:
     case ArtifactType.GEMINI_PROMPT:
       return Platform.GEMINI;
+    default:
+      return Platform.ANY; // sealable only, never generated
   }
 }
 

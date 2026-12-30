@@ -17,12 +17,14 @@ export class MintController {
         throw new AppError(500, 'Tenant database not available', ErrorCode.INTERNAL_ERROR);
       }
 
-      const { reviewId, label } = mintSchema.parse(req.body);
+      const { reviewId, label, path, acceptFindings } = mintSchema.parse(req.body);
 
       const result = await mintService.mint(req.tenantDb, {
         userId: req.user.id,
         reviewId,
         label,
+        path,
+        acceptFindings,
       });
 
       // Non-blocking audit log
@@ -55,6 +57,12 @@ export class MintController {
             type: result.type,
             userId: result.userId,
             timestamp: result.timestamp,
+            ...(result.signatureVersion === 3 && {
+              format: result.format,
+              platform: result.platform,
+              path: result.path,
+              review: result.review,
+            }),
             signature: result.signature,
             publicKey: result.publicKey,
             keyId: SignatureService.keyIdFor(result.publicKey as string),
@@ -62,7 +70,7 @@ export class MintController {
           mintDisclosure: {
             ai_generated: false,
             verified_by: 'Agent Sealgate',
-            review_status: 'PASSED',
+            review_status: result.review?.status ?? 'PASSED',
           },
         },
       };

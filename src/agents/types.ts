@@ -19,6 +19,7 @@ export interface AgentResult {
 // Every agent receives this shape.
 export interface AgentInput {
   code: string;
+  format?: 'JSON' | 'MARKDOWN' | 'TEXT'; // absent means JSON
   type: ArtifactType | string;
   platform: Platform | string;
   userId: string;

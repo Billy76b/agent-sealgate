@@ -40,5 +40,8 @@ const TYPES = {
   GPT_ACTION: 'GPT action',
   GEMINI_EXTENSION: 'Gemini extension',
   GEMINI_PROMPT: 'Gemini prompt',
+  INSTRUCTIONS: 'Instructions',
+  RULE: 'Rule',
+  OTHER: 'Other file',
 };
 export const fileType = (t) => TYPES[t] ?? 'Sealed file';

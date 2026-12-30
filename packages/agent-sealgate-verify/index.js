@@ -35,6 +35,7 @@
 'use strict';
 
 const { webcrypto } = require('crypto');
+const files = require('./files');
 
 const ED25519_PUBLIC_KEY_BYTES = 32;
 
@@ -142,6 +143,7 @@ function isTrustedKey(publicKey, trustedKeys) {
  */
 function canonicalMessage(artifact) {
   const { code, type, userId, timestamp } = artifact;
+  if (artifact.signatureVersion === 3) return files.canonicalV3(artifact);
   if (artifact.signatureVersion === 2) {
     const artifactId = artifact.artifactId || artifact.id;
     return JSON.stringify({ v: 2, artifactId, code, type, userId, timestamp });
@@ -175,8 +177,12 @@ async function verifySignature(artifact, options = {}) {
       'Artifact is missing required fields: code, type, userId, timestamp, signature, publicKey'
     );
   }
-  if (artifact.signatureVersion === 2 && !(artifact.artifactId || artifact.id)) {
-    throw new Error('Artifact with signatureVersion 2 is missing artifactId');
+  const bindsId = artifact.signatureVersion === 2 || artifact.signatureVersion === 3;
+  if (bindsId && !(artifact.artifactId || artifact.id)) {
+    throw new Error(`Artifact with signatureVersion ${artifact.signatureVersion} is missing artifactId`);
+  }
+  if (artifact.signatureVersion === 3 && (!artifact.path || !artifact.review)) {
+    throw new Error('Artifact with signatureVersion 3 is missing path or review');
   }
 
   const trusted = resolveTrustedKeys(options.trustedKeys, options.revokedKeys);
@@ -189,7 +195,7 @@ async function verifySignature(artifact, options = {}) {
   if (!isTrustedKey(publicKey, trusted)) {
     return false;
   }
-  if (artifact.signatureVersion !== 2 && options.allowLegacy !== true) return false;
+  if (!bindsId && options.allowLegacy !== true) return false;
   const users = resolveTrustedUsers(options.trustedUsers);
   if (users && !users.has(userId)) return false;
 
@@ -305,7 +311,7 @@ async function verify(artifact, options = {}) {
       };
     }
 
-    if (artifact && artifact.signatureVersion !== 2) {
+    if (artifact && artifact.signatureVersion !== 2 && artifact.signatureVersion !== 3) {
       if (options.allowLegacy !== true) {
         return {
           valid: false,
@@ -369,4 +375,6 @@ module.exports = {
   isTrustedKey,
   resolveTrustedKeys,
   canonicalMessage,
+  agentFileKind: files.agentFileKind,
+  sealText: files.sealText,
 };

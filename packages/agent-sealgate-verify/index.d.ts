@@ -1,8 +1,13 @@
 export interface SealgateArtifact {
   artifactId?: string;
   id?: string;
-  /** 2 = artifactId is bound into the signature. Absent = legacy v1. */
-  signatureVersion?: 2;
+  /** 2 = artifactId is signed. 3 = a Markdown or text file. Absent = legacy v1. */
+  signatureVersion?: 2 | 3;
+  /** Version 3 only */
+  format?: 'MARKDOWN' | 'TEXT';
+  platform?: string;
+  path?: string;
+  review?: { id: string; status: 'PASSED' | 'WARNING'; accepted: string[] };
   code: string;
   type: string;
   userId: string;
@@ -77,3 +82,10 @@ export function resolveTrustedKeys(
   revokedKeys?: string[] | string
 ): Set<string>;
 export function canonicalMessage(artifact: SealgateArtifact): string;
+
+/** The type, platform and format for a repo-relative agent file path, or null. */
+export function agentFileKind(
+  path: string
+): { type: string; platform: string; format: 'JSON' | 'MARKDOWN' | 'TEXT' } | null;
+/** The text that gets signed: strict UTF-8, no BOM, LF line endings. Throws on hidden controls. */
+export function sealText(bytes: Uint8Array | string): string;

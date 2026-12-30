@@ -6,6 +6,8 @@ export interface AgentKeys {
 }
 
 export interface SealFile {
+  /** How path is hashed. Worked out from the path when left out. */
+  format?: 'JSON' | 'MARKDOWN' | 'TEXT';
   artifactId: string;
   /** File contents, exactly as the agent loads them */
   content?: string | Buffer;

@@ -1,3 +1,5 @@
+import { Response, NextFunction } from 'express';
+import { AuthenticatedRequest } from '../types';
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth';
 import { ipRateLimit, rateLimit } from '../middleware/rateLimit';
@@ -63,6 +65,9 @@ router.get(
  */
 router.post(
   '/revoke/:artifactId',
+  // The owner's API key, or the admin secret without one
+  (req: AuthenticatedRequest, res: Response, next: NextFunction) =>
+    req.headers['x-api-key'] ? authenticate(req, res, next) : next(),
   resolveArtifactTenant,
   studioController.revoke.bind(studioController)
 );

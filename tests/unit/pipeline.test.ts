@@ -106,16 +106,22 @@ describe('SecurityPipeline', () => {
   });
 
   describe('Known-good fast path', () => {
-    it('skips Phase B when L5 reason includes "previously minted"', async () => {
+    it('still runs Phase B for minted content, so its warnings are not lost', async () => {
       mockL1Run.mockResolvedValue(passResult());
       mockL5Run.mockResolvedValue(passResult({ reasons: ['previously minted artifact'] }));
+      mockL2Run.mockResolvedValue(passResult());
+      mockL3Run.mockResolvedValue(passResult());
+      mockConsensusRun.mockReturnValue({
+        verdict: 'WARN',
+        confidence: 1.0,
+        reasons: [],
+        voteBreakdown: {},
+      });
 
       const result = await pipeline.run(baseInput, { studioEnabled: true });
 
-      expect(result.verdict).toBe('PASS');
-      expect(result.shortCircuited).toBe(false);
-      expect(mockL2Run).not.toHaveBeenCalled();
-      expect(mockL3Run).not.toHaveBeenCalled();
+      expect(result.verdict).toBe('WARN');
+      expect(mockL2Run).toHaveBeenCalledTimes(1);
     });
 
     it('does NOT skip Phase B when L5 reason does not include "previously minted"', async () => {

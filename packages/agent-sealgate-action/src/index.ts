@@ -15,22 +15,37 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { webcrypto } from 'crypto';
+// Bundled into dist by ncc; also used by the library and the scan CLI
+const { canonicalV3, checkSealedFile, repoRoot, requiredSeals } = require('../../agent-sealgate-verify/files');
 
-const SEALGATE_API = (process.env.INPUT_API_URL || '').replace(/\/+$/, '');
-const API_KEY = process.env.INPUT_API_KEY || '';
-const SCAN_PATH = process.env.INPUT_SCAN_PATH || '.claude';
-const FAIL_ON_REVOKED = process.env.INPUT_FAIL_ON_REVOKED !== 'false';
-const FAIL_ON_UNSIGNED = process.env.INPUT_FAIL_ON_UNSIGNED !== 'false';
-const FAIL_ON_REVOCATION_ERROR = process.env['INPUT_FAIL_ON_REVOCATION_ERROR'] !== 'false';
-const ALLOW_LEGACY = process.env['INPUT_ALLOW_LEGACY'] === 'true';
+// GitHub keeps the dashes in input names (INPUT_TRUSTED-KEYS)
+function input(name: string): string | undefined {
+  const upper = name.toUpperCase();
+  return process.env[`INPUT_${upper}`] || process.env[`INPUT_${upper.replace(/-/g, '_')}`];
+}
+
+const SEALGATE_API = (input('api-url') || '').replace(/\/+$/, '');
+const API_KEY = input('api-key') || '';
+const SCAN_PATH = input('scan-path') || '.claude';
+const FAIL_ON_REVOKED = input('fail-on-revoked') !== 'false';
+const FAIL_ON_UNSIGNED = input('fail-on-unsigned') !== 'false';
+const FAIL_ON_REVOCATION_ERROR = input('fail-on-revocation-error') !== 'false';
+const ALLOW_LEGACY = input('allow-legacy') === 'true';
 const TRUSTED_USERS = new Set(
-  [process.env['INPUT_TRUSTED_USERS'] || '', process.env.SEALGATE_TRUSTED_USERS || '']
+  [input('trusted-users') || '', process.env.SEALGATE_TRUSTED_USERS || '']
     .join(',')
     .split(/[,\n]/)
     .map((u) => u.trim())
     .filter(Boolean)
 );
 const ED25519_PUBLIC_KEY_BYTES = 32;
+const ROOT = path.resolve(input('root') || repoRoot(process.cwd()));
+const STRICT_PATH = input('strict-path') === 'true';
+const REQUIRE_AGENT_FILES = input('require-agent-files') === 'true';
+const REQUIRED_PATHS = (input('require') || '')
+  .split(/[,\n]/)
+  .map((p) => p.trim())
+  .filter(Boolean);
 
 function normalizeKey(key: string): string | null {
   if (typeof key !== 'string' || key.trim() === '') return null;
@@ -40,7 +55,7 @@ function normalizeKey(key: string): string | null {
 }
 
 function loadTrustedKeys(): Set<string> {
-  const raw = [process.env['INPUT_TRUSTED_KEYS'] || '', process.env.SEALGATE_TRUSTED_KEYS || '']
+  const raw = [input('trusted-keys') || '', process.env.SEALGATE_TRUSTED_KEYS || '']
     .join(',')
     .split(/[,\n]/);
   const keys = new Set<string>();
@@ -48,12 +63,19 @@ function loadTrustedKeys(): Set<string> {
     const n = normalizeKey(k);
     if (n) keys.add(n);
   }
+  const revoked = [input('revoked-keys') || '', process.env.SEALGATE_REVOKED_KEYS || '']
+    .join(',')
+    .split(/[,\n]/);
+  for (const k of revoked) {
+    const n = normalizeKey(k);
+    if (n) keys.delete(n);
+  }
   return keys;
 }
 
 interface ArtifactManifest {
   artifactId: string;
-  signatureVersion?: 2;
+  signatureVersion?: 2 | 3;
   code: string;
   type: string;
   userId: string;
@@ -79,6 +101,7 @@ function base64ToBytes(b64: string): Uint8Array {
 
 function canonicalMessage(artifact: ArtifactManifest): string {
   const { code, type, userId, timestamp } = artifact;
+  if (artifact.signatureVersion === 3) return canonicalV3(artifact);
   if (artifact.signatureVersion === 2) {
     return JSON.stringify({ v: 2, artifactId: artifact.artifactId, code, type, userId, timestamp });
   }
@@ -92,10 +115,11 @@ async function verifySignature(
   for (const f of ['code', 'type', 'userId', 'timestamp', 'signature', 'publicKey'] as const) {
     if (!artifact[f]) return { ok: false, reason: `Manifest is missing ${f}` };
   }
-  if (artifact.signatureVersion === 2 && !artifact.artifactId) {
-    return { ok: false, reason: 'Manifest with signatureVersion 2 is missing artifactId' };
+  const bindsId = artifact.signatureVersion === 2 || artifact.signatureVersion === 3;
+  if (bindsId && !artifact.artifactId) {
+    return { ok: false, reason: 'Manifest is missing artifactId' };
   }
-  if (artifact.signatureVersion !== 2 && !ALLOW_LEGACY) {
+  if (!bindsId && !ALLOW_LEGACY) {
     return { ok: false, reason: 'Legacy v1 signature rejected (artifactId is not signed)' };
   }
   const key = normalizeKey(artifact.publicKey);
@@ -114,12 +138,6 @@ async function verifySignature(
     return { ok: false, reason: 'Untrusted signer (userId is not in trusted-users)' };
   }
   return { ok: true };
-}
-
-function checkTargetFile(manifestPath: string, artifact: ArtifactManifest): { checked: boolean; target?: string; matches?: boolean } {
-  const target = manifestPath.slice(0, -'.sealgate.json'.length);
-  if (!target || !fs.existsSync(target) || !fs.statSync(target).isFile()) return { checked: false };
-  return { checked: true, target, matches: fs.readFileSync(target, 'utf-8') === artifact.code };
 }
 
 async function checkRevocation(artifactId: string): Promise<{ revoked: boolean; revokedAt?: string }> {
@@ -159,9 +177,15 @@ function findManifests(dir: string): string[] {
 }
 
 async function run(): Promise<void> {
-  const manifests = findManifests(SCAN_PATH);
+  const required = requiredSeals(ROOT, { agentFiles: REQUIRE_AGENT_FILES, paths: REQUIRED_PATHS });
+  const manifests: string[] = [
+    ...new Set<string>(
+      [...findManifests(SCAN_PATH), ...required.manifests].map((m: string) => path.resolve(m))
+    ),
+  ];
+  const mustFind = REQUIRE_AGENT_FILES || REQUIRED_PATHS.length > 0;
 
-  if (manifests.length === 0) {
+  if (manifests.length === 0 && !mustFind) {
     console.log(`No .sealgate.json files found in ${SCAN_PATH}`);
     setOutput('verified-count', '0');
     setOutput('failed-count', '0');
@@ -172,7 +196,7 @@ async function run(): Promise<void> {
   console.log(`Found ${manifests.length} artifact manifest(s) in ${SCAN_PATH}`);
 
   const trustedKeys = loadTrustedKeys();
-  if (trustedKeys.size === 0) {
+  if (trustedKeys.size === 0 && manifests.length > 0) {
     console.error(
       '::error::No trusted issuer key configured. Set the trusted-keys input (base64 Ed25519 public keys). ' +
         "A manifest's own publicKey is never trusted by itself."
@@ -184,7 +208,16 @@ async function run(): Promise<void> {
     return;
   }
 
-  const results: VerifyResult[] = [];
+  const results: VerifyResult[] = required.problems.map((p: { path: string; error: string }) => ({
+    file: p.path,
+    artifactId: 'none',
+    signatureValid: false,
+    revoked: false,
+    error: p.error,
+  }));
+  if (manifests.length === 0 && results.length === 0) {
+    results.push({ file: ROOT, artifactId: 'none', signatureValid: false, revoked: false, error: 'No seals found' });
+  }
 
   for (const manifestPath of manifests) {
     let artifact: ArtifactManifest;
@@ -217,14 +250,16 @@ async function run(): Promise<void> {
     }
 
     if (result.signatureValid) {
-      const target = checkTargetFile(manifestPath, artifact);
-      if (target.checked && !target.matches) {
+      const target = checkSealedFile(manifestPath, artifact, { root: ROOT, strictPath: STRICT_PATH });
+      if (!target.ok) {
         result.signatureValid = false;
-        result.error = `${path.basename(target.target as string)} does not match the signed content (file was changed)`;
+        result.error = target.error;
+      } else if (target.warning) {
+        result.warning = target.warning;
       }
     }
 
-    if (artifact.signatureVersion !== 2) {
+    if (artifact.signatureVersion !== 2 && artifact.signatureVersion !== 3) {
       result.warning = 'Legacy v1 signature: artifactId is not covered by the signature';
     }
 

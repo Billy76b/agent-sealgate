@@ -4,6 +4,7 @@ import { artifactIndexService } from './artifactIndex.service';
 import { contentHash } from '../utils/agentSignature';
 import { createId } from '@paralleldrive/cuid2';
 import { signatureService } from './signature.service';
+import { canonicalV3, SealedReview } from '../utils/sealFormat';
 
 const CERT_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
 
@@ -78,6 +79,24 @@ export class ArtifactService {
     });
 
     if (!artifact) return false;
+    // Markdown and text files are signed as version 3
+    if (artifact.signatureVersion === 3) {
+      return signatureService.verifyMessage(
+        canonicalV3({
+          artifactId: artifact.id,
+          format: artifact.format,
+          type: artifact.type,
+          platform: artifact.platform,
+          path: artifact.path ?? '',
+          code: artifact.code,
+          userId: artifact.userId,
+          timestamp: artifact.createdAt.toISOString(),
+          review: artifact.sealedReview as unknown as SealedReview,
+        }),
+        artifact.signature,
+        artifact.publicKey
+      );
+    }
     // Rebuild the exact signed message (v2) and require a trusted issuer key.
     return signatureService.verifyArtifact(
       {

@@ -39,8 +39,12 @@ export interface MintResult {
   contentHash?: string;
   signature: string;
   publicKey: string;
-  /** 2 = artifactId is covered by the signature. */
-  signatureVersion?: 2;
+  /** 2 = artifactId is covered by the signature. 3 = a Markdown or text file. */
+  signatureVersion?: 2 | 3;
+  format?: string;
+  /** Repo-relative path, signed into version 3 seals */
+  path?: string;
+  review?: { id: string; status: string; accepted: string[] };
   timestamp: string;
   platform: string;
   type: string;

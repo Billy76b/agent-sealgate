@@ -29,6 +29,7 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const { agentFileKind, sealText } = require('./files');
 const childProcess = require('child_process');
 
 const SEAL_PREFIX = 'sealgate-seal-v1';
@@ -149,7 +150,12 @@ function computeSeal(files) {
       throw new Error('Each sealed file needs an artifactId');
     let hash = f.contentHash;
     if (f.content !== undefined) hash = contentHash(f.content);
-    else if (f.path !== undefined) hash = contentHash(fs.readFileSync(f.path));
+    else if (f.path !== undefined) {
+      // Markdown and text are sealed with LF endings and no BOM, so hash them that way
+      const format = f.format || (agentFileKind(f.path) || {}).format || 'JSON';
+      const bytes = fs.readFileSync(f.path);
+      hash = contentHash(format === 'JSON' ? bytes : sealText(bytes));
+    }
     if (typeof hash !== 'string')
       throw new Error(`Sealed file ${f.artifactId} needs content, path or contentHash`);
     return { artifactId: f.artifactId, contentHash: hash };

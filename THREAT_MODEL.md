@@ -28,7 +28,7 @@ Written from the code as it stands on December 24, 2026. Each point names where 
 | Someone signs a file with their own key | Verifiers accept only issuer keys the user pinned; no keys means fail closed | `packages/agent-sealgate-verify`, `agent-sealgate-scan`, `agent-sealgate-action` |
 | A manifest is paired with a different file | CLI and Action check `X.sealgate.json` against the file `X` beside it | `agent-sealgate-scan`, `agent-sealgate-action` |
 | Obvious malicious content gets signed | Static regex rules block code execution calls, browser data access, common jailbreak phrases, XSS and SQL patterns | `src/agents/static-analysis.agent.ts` |
-| A known phrase is hidden with look-alike or invisible characters | L1 strips zero-width and other invisible characters, folds look-alike letters (`normalizeForScan`) and runs every rule on both the raw and the cleaned text. Right-to-left and other bidi control characters are a HIGH finding, other invisible characters MEDIUM | `scanText` in `static-analysis.agent.ts`, `src/utils/sanitize.ts` |
+| A known phrase is hidden with look-alike or invisible characters | L1 strips common zero-width and invisible characters (not every Unicode one), folds look-alike letters (`normalizeForScan`) and runs every rule on both the raw and the cleaned text. Right-to-left and other bidi control characters are a HIGH finding, other invisible characters MEDIUM | `scanText` in `static-analysis.agent.ts`, `src/utils/sanitize.ts` |
 | A file already flagged bad is resubmitted | SHA-256 fingerprint matched against a known-bad list | `src/agents/provenance.agent.ts` |
 | A minted file is reused after a problem is found | Admin revocation marks it revoked and its fingerprint known-bad | `studio.controller.ts` revoke |
 | The same review is minted twice | Review record is single-use | `src/services/mint.service.ts` |
@@ -62,7 +62,7 @@ These are the honest limits. Several are fixable and are listed as to-dos below.
 
 1. **Fixed: self-signed manifests.** Verifiers now accept only pinned issuer keys. The remaining risk is a user pinning the wrong key, so publish the real key somewhere you control.
 2. **Fixed for new files: the artifact ID is signed** (signature version 2), and every signing key has a key ID. Version 1 manifests are rejected unless the verifier turns legacy support on.
-3. **Revocation is only as good as your server's address.** There is no central Agent Sealgate service: verifiers ask your own server. With no API URL set, the library, CLI and Action check the signature and skip revocation with a warning. With a URL set, the Action fails if it can't get an answer; the library and CLI do so with `requireRevocation` and `--strict-revocation`. The CLI allows plain `http://` only for `localhost`, so a network attacker can't fake a "not revoked" answer or read an API key on the way.
+3. **Revocation is only as good as your server's address.** There is no central Agent Sealgate service: verifiers ask your own server. With no API URL set, the library, CLI and Action check the signature and skip revocation with a warning. With a URL set, the library, CLI and Action fail if they can't get an answer (the CLI's `--lenient-revocation` and the Action's `fail-on-revocation-error: false` turn that off). The CLI allows plain `http://` only for `localhost`, so a network attacker can't fake a "not revoked" answer or read an API key on the way.
 4. **Pattern scanning can still be dodged.** L1 is regex matching. It now strips invisible characters and folds look-alike letters before matching, so those tricks no longer hide a known phrase. Rewording a jailbreak, splitting a keyword across lines, or encoding it (base64, another language) still gets past it. The LLM layers run only when LLM review is turned on, and LLM judges can themselves be talked around.
 5. **"Reviewed" is not "safe".** Files with warnings can still be minted. Outside scanners and the provenance HMAC are skipped without a word when their API keys aren't set.
 6. **One signing key at a time, held by the server.** If the server or its seed leaks, an attacker can mint anything until you revoke the key. Revocation and rotation are manual (`SEALGATE_REVOKED_KEYS`, `SEALGATE_TRUSTED_KEYS`) and reach a verifier only once its settings are updated; there is no hardware key or signing service support yet. Files signed with a revoked key must be re-minted.
@@ -81,6 +81,14 @@ These are the honest limits. Several are fixable and are listed as to-dos below.
 18. **Plug-in detectors are trusted code.** They run inside the server. They can only block a request, never let one through, but a faulty one can block everyone.
 19. **The gate log is a record of claims, and not a complete one.** A refused request that names an agent only claims to be it, and the dashboard says so. Floods are folded together, a process that stops may lose the last few counts, and sites that check agents with pinned records don't report back.
 20. **The dashboard has a password and no second factor.** Someone who knows the password can sign in and make every change. Failed sign-ins show under Activity. The IP addresses shown there come from `X-Forwarded-For`, which a client can fake when no proxy in front replaces it.
+
+Limits of sealed Markdown and text files:
+
+- One seal covers one file. Files it imports or links to, and the rest of a skill folder, need their own seals.
+- An old sealed version of a file passes until you revoke it.
+- Anyone who can edit your CI workflow can turn the checks off.
+- The 90-day expiry is applied by the server only; offline signature checks don't apply it.
+- Without `require-agent-files`, deleting a seal file means nothing checks that file.
 
 ## Assumptions
 

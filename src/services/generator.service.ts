@@ -6,7 +6,11 @@ import { GenerationResult, ArtifactPrompt } from '../types/artifact.types';
 import { signProvenance } from '../utils/provenanceHmac';
 
 // Artifact-specific prompts based on Agent Sealgate best practices
-const ARTIFACT_PROMPTS: Record<ArtifactType, ArtifactPrompt> = {
+// INSTRUCTIONS, RULE and OTHER files can be sealed but are not generated
+const ARTIFACT_PROMPTS: Record<
+  Exclude<ArtifactType, 'INSTRUCTIONS' | 'RULE' | 'OTHER'>,
+  ArtifactPrompt
+> = {
   SLASH_COMMAND: {
     type: ArtifactType.SLASH_COMMAND,
     systemPrompt: `You are an expert in creating Claude Code custom slash commands.
@@ -314,7 +318,7 @@ export class GeneratorService {
     userPrompt: string,
     providerName: ProviderName = 'anthropic'
   ): Promise<GenerationResult> {
-    const artifactConfig = ARTIFACT_PROMPTS[type];
+    const artifactConfig = ARTIFACT_PROMPTS[type as keyof typeof ARTIFACT_PROMPTS];
     if (!artifactConfig) {
       throw new AppError(400, `Unsupported artifact type: ${type}`, ErrorCode.VALIDATION_ERROR);
     }

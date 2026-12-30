@@ -21,11 +21,14 @@ const ArtifactTypeSchema = z
     'GPT_ACTION',
     'GEMINI_EXTENSION',
     'GEMINI_PROMPT',
+    'INSTRUCTIONS',
+    'RULE',
+    'OTHER',
   ])
   .openapi({ description: 'Type of AI artifact to generate or review' });
 
 const PlatformSchema = z
-  .enum(['CLAUDE_CODE', 'CHATGPT', 'GEMINI'])
+  .enum(['CLAUDE_CODE', 'CHATGPT', 'GEMINI', 'CURSOR', 'COPILOT', 'CODEX', 'ANY'])
   .openapi({ description: 'Target AI platform' });
 
 const ReviewFindingSchema = z
@@ -152,7 +155,9 @@ registry.registerPath({
           schema: z.object({
             type: ArtifactTypeSchema,
             platform: PlatformSchema,
-            code: z.string().min(10).max(50000).openapi({
+            format: z.enum(['JSON', 'MARKDOWN', 'TEXT']).default('JSON'),
+            code: z.string().min(1).max(200000).openapi({
+              description: 'JSON: 10 to 50,000 characters. MARKDOWN and TEXT: up to 200,000',
               example: '{"name":"deploy","description":"Deploy to prod","prompt":"Run deploy"}',
             }),
           }),
@@ -211,6 +216,14 @@ registry.registerPath({
         'application/json': {
           schema: z.object({
             reviewId: z.string().openapi({ example: 'clx_abc123' }),
+            path: z
+              .string()
+              .optional()
+              .openapi({ description: 'Repo path, required for MARKDOWN and TEXT' }),
+            acceptFindings: z
+              .array(z.string())
+              .optional()
+              .openapi({ description: 'MEDIUM warning categories you accept' }),
             label: z
               .string()
               .max(200)

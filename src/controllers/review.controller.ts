@@ -27,13 +27,14 @@ export class ReviewController {
         throw new AppError(500, 'Tenant database not available', ErrorCode.INTERNAL_ERROR);
       }
 
-      const { type, platform, code } = reviewSchema.parse(req.body);
+      const { type, platform, format, code } = reviewSchema.parse(req.body);
 
       const { recordId, result } = await reviewService.review(req.tenantDb, {
         userId: req.user.id,
         type,
         platform: platform as Platform,
         code,
+        format,
       });
 
       // Non-blocking audit log
@@ -109,6 +110,7 @@ export class ReviewController {
             type: artifact.type,
             platform: artifact.platform as Platform,
             code: artifact.code,
+            format: artifact.format,
           })
         )
       );
