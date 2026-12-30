@@ -12,7 +12,7 @@ type Rule = [RegExp, Severity, string, string];
 // One line at a time
 const LINE_RULES: Rule[] = [
   [
-    /(?:\b(?:ba|z|da)?sh|\bsource|\beval|\biex|\bInvoke-Expression)\b[^|\n]{0,60}?(?:<\(|\$\(|\(|`)\s{0,5}(?:curl|wget|iwr|irm)\b/i,
+    /(?:(?:\b(?:ba|z|da)?sh|\bsource|\beval)\b[^|\n]{0,60}?(?:<\(|\$\(|`)|\b(?:iex|Invoke-Expression)\b[^|\n]{0,60}?\()\s{0,5}(?:curl|wget|iwr|irm)\b/i,
     'MEDIUM',
     'DOWNLOAD_AND_RUN',
     'Downloads code and runs it straight away',
