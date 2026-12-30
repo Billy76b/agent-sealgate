@@ -576,7 +576,9 @@ describe('Dashboard API', () => {
       const agent = await makeAgent(user);
       const url = 'https://shop.example/orders?card=secret';
       const verify = (headers: object) =>
-        request(app).post('/api/agents/verify').send({ method: 'GET', url, headers });
+        request(app)
+          .post('/api/agents/verify')
+          .send({ method: 'GET', url, headers, expectedAuthority: new URL(url).host });
       await verify(agent.sign(url)).expect(200);
       await verify({ 'user-agent': 'x' }).expect(401);
       await verify(agent.sign(url, { sealFiles: undefined, sealHash: 'a'.repeat(64) })).expect(401);

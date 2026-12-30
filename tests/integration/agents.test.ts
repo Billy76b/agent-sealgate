@@ -135,6 +135,7 @@ describe('Agent identity', () => {
           artifactId: r.files[0].artifactId,
           contentHash: contentHash(r.files[0].content),
           valid: true,
+          expiresAt: expect.any(String),
         },
       ]);
       const audit = await prisma.auditLog.findFirst({ where: { action: 'AGENT_REGISTERED' } });
@@ -268,7 +269,7 @@ describe('Agent identity', () => {
       const verify = (headers: object, body = target.body) =>
         request(app)
           .post('/api/agents/verify')
-          .send({ ...target, headers, body });
+          .send({ ...target, expectedAuthority: new URL(target.url).host, headers, body });
 
       const ok = await verify(signFor(r, target)).expect(200);
       expect(ok.body.data).toMatchObject({ valid: true, agent: { id: r.agent.id } });
@@ -312,7 +313,11 @@ describe('Agent identity', () => {
       const target = { method: 'GET', url: 'https://api.example/x' };
       const res = await request(app)
         .post('/api/agents/verify')
-        .send({ ...target, headers: signFor(r, target) })
+        .send({
+          ...target,
+          expectedAuthority: new URL(target.url).host,
+          headers: signFor(r, target),
+        })
         .expect(401);
       expect(res.body.data.error).toMatch(/revoked or expired/);
       expect(res.body.data.agent.sealedFiles[0].valid).toBe(false);
@@ -352,12 +357,20 @@ describe('Agent identity', () => {
       const target = { method: 'GET', url: 'https://api.example/x' };
       const old = await request(app)
         .post('/api/agents/verify')
-        .send({ ...target, headers: signFor(r, target) })
+        .send({
+          ...target,
+          expectedAuthority: new URL(target.url).host,
+          headers: signFor(r, target),
+        })
         .expect(401);
       expect(old.body.data.error).toMatch(/instruction file changed/);
       await request(app)
         .post('/api/agents/verify')
-        .send({ ...target, headers: signFor({ ...r, files }, target) })
+        .send({
+          ...target,
+          expectedAuthority: new URL(target.url).host,
+          headers: signFor({ ...r, files }, target),
+        })
         .expect(200);
     });
   });
@@ -391,7 +404,11 @@ describe('Agent identity', () => {
       const target = { method: 'GET', url: 'https://api.example/x' };
       const v = await request(app)
         .post('/api/agents/verify')
-        .send({ ...target, headers: signFor(r, target) })
+        .send({
+          ...target,
+          expectedAuthority: new URL(target.url).host,
+          headers: signFor(r, target),
+        })
         .expect(401);
       expect(v.body.data.error).toBe('Agent is revoked');
 
@@ -431,7 +448,11 @@ describe('Agent identity', () => {
     const verify = (r: Registered) =>
       request(app)
         .post('/api/agents/verify')
-        .send({ ...target, headers: signFor(r, target) });
+        .send({
+          ...target,
+          expectedAuthority: new URL(target.url).host,
+          headers: signFor(r, target),
+        });
     const rotate = (r: Registered, body: object, key = r.apiKey) =>
       request(app).post(`/api/agents/${r.agent.id}/keys`).set('X-API-Key', key).send(body);
 
@@ -596,7 +617,10 @@ describe('Agent identity', () => {
       expect(ok.valid).toBe(true);
       expect(ok.agent.id).toBe(r.agent.id);
 
-      const viaServer = await lib.verifyWithServer(sign(), { apiUrl });
+      const viaServer = await lib.verifyWithServer(sign(), {
+        apiUrl,
+        expectedAuthority: 'shop.example',
+      });
       expect(viaServer.valid).toBe(true);
 
       await request(app)

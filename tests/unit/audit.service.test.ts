@@ -214,15 +214,14 @@ describe('AuditService helpers', () => {
     expect(lastData()).toMatchObject(expected);
   });
 
-  it('takes the first forwarded address and the request id', async () => {
+  it('records the request id and ignores forwarding headers', async () => {
     await svc.logUserLogin('u', 'e@x.test', req);
-    expect(lastData()).toMatchObject({ ipAddress: '1.2.3.4', requestId: 'r1', userAgent: 'ua' });
+    expect(lastData()).toMatchObject({ requestId: 'r1', userAgent: 'ua' });
+    expect(lastData().ipAddress).not.toBe('1.2.3.4');
   });
 
-  it('falls back to x-real-ip, then the socket, then nothing', async () => {
-    await svc.logUserLogin('u', 'e', fakeReq({ 'x-real-ip': '7.7.7.7' }));
-    expect(lastData().ipAddress).toBe('7.7.7.7');
-    await svc.logUserLogin('u', 'e', fakeReq({}, '8.8.8.8'));
+  it('uses the socket address when there is no req.ip, then nothing', async () => {
+    await svc.logUserLogin('u', 'e', fakeReq({ 'x-real-ip': '7.7.7.7' }, '8.8.8.8'));
     expect(lastData().ipAddress).toBe('8.8.8.8');
     await svc.logUserLogin('u', 'e', fakeReq({}));
     expect(lastData().ipAddress).toBeUndefined();

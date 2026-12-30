@@ -436,7 +436,10 @@ describe('agent library: verifyWithServer', () => {
       async () => ({ status: 500, json: async () => ({}) }) as Response
     ) as unknown as typeof fetch;
     expect(
-      await lib.verifyWithServer({ method: 'GET', url: 'https://x', headers: {} }, { apiUrl: API, expectedAuthority: 'x' })
+      await lib.verifyWithServer(
+        { method: 'GET', url: 'https://x', headers: {} },
+        { apiUrl: API, expectedAuthority: 'x' }
+      )
     ).toEqual({
       valid: false,
       error: 'HTTP 500',
@@ -445,7 +448,10 @@ describe('agent library: verifyWithServer', () => {
       throw new Error('offline');
     }) as unknown as typeof fetch;
     expect(
-      await lib.verifyWithServer({ method: 'GET', url: 'https://x', headers: {} }, { apiUrl: API, expectedAuthority: 'x' })
+      await lib.verifyWithServer(
+        { method: 'GET', url: 'https://x', headers: {} },
+        { apiUrl: API, expectedAuthority: 'x' }
+      )
     ).toEqual({
       valid: false,
       error: 'offline',

@@ -115,7 +115,9 @@ export class JWTService {
     if (count === 0 || !stored) {
       // A swapped or logged-out token coming back is treated as theft
       if (stored?.revoked) await this.revokeAllUserTokens(stored.userId);
-      throw new AppError(401, 'Invalid refresh token', ErrorCode.UNAUTHORIZED);
+      const why = !stored ? 'Invalid' : stored.revoked ? 'revoked' : 'expired';
+      const message = why === 'Invalid' ? 'Invalid refresh token' : `Refresh token ${why}`;
+      throw new AppError(401, message, ErrorCode.UNAUTHORIZED);
     }
     const userId = stored.userId;
 
