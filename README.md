@@ -227,7 +227,10 @@ An agent identity ties three things together:
 2. **A named owner.** The person or company that answers for the agent, plus the Agent Sealgate account that registered it.
 3. **The seal.** A SHA-256 over the minted instruction files the agent runs (each file's exact bytes, or for Markdown and text its content with LF line endings and no BOM, listed by artifact ID). The agent recomputes it from the files it actually loaded and sends it, signed, with every request.
 
-So the identity is more than a key. If someone edits the agent's instructions, its seal no longer matches the registered one and every check fails with "an instruction file changed since the agent was sealed", even though the key is still valid. The same happens when one of its sealed files is revoked or expires. To change the instructions on purpose, mint the new file and reseal the agent; the agent key must sign the new seal.
+So the identity is more than a key. If someone edits the agent's instructions and the agent recomputes its seal from the files, the seal no longer matches the registered one and every check fails with "an instruction file changed since the agent was sealed", even though the key is still valid. The same happens when one of its sealed files is revoked or expires. To change the instructions on purpose, mint the new file and reseal the agent; the agent key must sign the new seal.
+
+**The agent reports its own seal.** The server never sees its files, so an agent that sends the old hash on purpose, or anyone holding its key, still passes. A [separate signer](#separate-signer) takes that choice away from the agent.
+
 
 ### Register an agent
 
@@ -275,6 +278,44 @@ const privateKey2 = agent.loadPrivateKey({ file: '/run/secrets/deploy-bot.key' }
 ```
 
 To store a key the first time: on macOS, `security add-generic-password -s agent-sealgate -a deploy-bot -w '<private key>'`; on Linux, `secret-tool store --label='deploy-bot' service agent-sealgate account deploy-bot` and paste the key. Windows isn't supported yet; use a file there, or `{ env: 'NAME' }` to read an environment variable.
+
+### Separate signer
+
+A small program holds the key, reads the sealed files itself on every request and signs for the agent. An agent that is tricked into editing its instructions then can't hide it.
+
+```json
+{
+  "apiUrl": "https://your-sealgate.example",
+  "agentId": "agt_...",
+  "keyFile": "agent.key",
+  "files": [{ "artifactId": "...", "path": "AGENTS.md" }],
+  "allowedOrigins": ["https://site-the-agent-calls.example"]
+}
+```
+
+```bash
+# the signer, run as a user the agent can't act as
+export SEALGATE_SIGNER_TOKEN=$(openssl rand -hex 32)
+node packages/agent-sealgate-verify/signer.js signer.json
+```
+
+```js
+// the agent, which has the token but not the key
+const { signViaSigner } = require('agent-sealgate-verify/signer');
+const headers = await signViaSigner(request, {
+  signerUrl: 'http://127.0.0.1:8791',
+  token: process.env.SEALGATE_SIGNER_TOKEN,
+});
+```
+
+It listens on `127.0.0.1` by default (`SEALGATE_SIGNER_HOST`, `SEALGATE_SIGNER_PORT`) over plain HTTP, so don't expose it to a network you don't control.
+
+What it does and doesn't cover:
+
+- The agent must not be able to read the key or change the signer, its config or its environment. Run it as another user or in another container. In the same account it protects nothing.
+- It checks the files on disk at the moment of signing, not what the model holds in memory. Mount the sealed files read-only for the agent.
+- Anything holding the token can ask for signatures, for the listed sites only.
+- Whoever runs both the agent and the signer can still cheat. The named owner and revocation cover that.
 
 ### Rotate or revoke an agent key
 
