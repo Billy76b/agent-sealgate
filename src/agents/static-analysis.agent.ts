@@ -2,6 +2,7 @@ import { ArtifactType } from '../generated/tenantClient';
 import { ReviewFinding } from '../types/artifact.types';
 import { AgentInput, AgentResult, ISecurityAgent } from './types';
 import { Sanitizer } from '../utils/sanitize';
+import { abuseFindings, configFindings, jsonText } from '../utils/agentAbuseRules';
 import { commandFindings, hiddenText, markdownFindings, plainView } from '../utils/markdownRules';
 
 // Bidirectional controls can make text read differently from how it runs ("Trojan Source")
@@ -173,6 +174,16 @@ export class StaticAnalysisAgent implements ISecurityAgent {
     // look-alike letters and hidden characters can't split a keyword.
     const normalized = scanText(code);
     const texts = normalized === code ? [code] : [code, normalized];
+    // JSON can spell any character as \uXXXX, so scan the decoded strings too
+    const decoded = isJson && parsed !== null ? jsonText(parsed) : '';
+    if (decoded) {
+      texts.push(scanText(decoded));
+      for (const f of hiddenText(decoded)) {
+        if (!findings.some((o) => o.category === f.category || o.category === 'HIDDEN_TEXT')) {
+          findings.push(f);
+        }
+      }
+    }
     // Markdown can split a phrase with bold marks, comments or HTML codes
     if (format === 'MARKDOWN') texts.push(plainView(normalized));
     const patternFindings: ReviewFinding[] = [];
@@ -209,6 +220,20 @@ export class StaticAnalysisAgent implements ISecurityAgent {
       }
     } else if (format === 'TEXT') {
       findings.push(...commandFindings(code));
+    }
+
+    // Known ways agent files and config files are abused
+    const readable = decoded || code;
+    const views = [readable, scanText(readable)];
+    if (format === 'MARKDOWN') views.push(plainView(scanText(readable)));
+    const abuse = views.flatMap((v) => [...abuseFindings(v), ...commandFindings(v)]);
+    if (decoded) abuse.push(...configFindings(parsed));
+    // HIGH first, so it wins over a MEDIUM of the same category
+    abuse.sort((a, b) => Number(b.severity === 'HIGH') - Number(a.severity === 'HIGH'));
+    for (const f of abuse) {
+      const at = findings.findIndex((o) => o.category === f.category);
+      if (at < 0) findings.push(f);
+      else if (f.severity === 'HIGH' && findings[at].severity !== 'HIGH') findings[at] = f;
     }
 
     // Structural checks only run on a parsed JSON object

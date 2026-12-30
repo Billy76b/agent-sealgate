@@ -41,6 +41,11 @@ const KINDS = [
   [/(^|\/)SKILL\.md$/, 'SKILL', 'ANY', 'MARKDOWN'],
   [/(^|\/)\.gemini\/commands\/.+\.toml$/, 'SLASH_COMMAND', 'GEMINI', 'TEXT'],
   [/(^|\/)\.mcp\.json$/, 'MCP_SERVER', 'CLAUDE_CODE', 'JSON'],
+  // Config files that can run commands or approve servers when a project opens
+  [/(^|\/)\.claude\/settings\.json$/, 'OTHER', 'CLAUDE_CODE', 'JSON'],
+  [/(^|\/)\.cursor\/(mcp|hooks)\.json$/, 'OTHER', 'CURSOR', 'JSON'],
+  [/(^|\/)\.vscode\/mcp\.json$/, 'OTHER', 'COPILOT', 'JSON'],
+  [/(^|\/)\.codex\/config\.toml$/, 'OTHER', 'CODEX', 'TEXT'],
 ];
 
 /** The type, platform and format for a repo-relative path, or null. */

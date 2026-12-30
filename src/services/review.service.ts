@@ -125,7 +125,11 @@ export class ReviewService {
     ];
 
     const riskScore = scoreFindings(findings);
-    const status = verdictToStatus(pipelineResult.verdict);
+    // A warning from any layer stays a warning: the LLM vote can't clear it
+    let status = verdictToStatus(pipelineResult.verdict);
+    if (status === ReviewStatus.PASSED && findings.some((f) => f.severity === 'MEDIUM')) {
+      status = ReviewStatus.WARNING;
+    }
     const summary = buildSummary(status, riskScore, findings);
 
     // Persist the review record and the pipeline scan result in one transaction

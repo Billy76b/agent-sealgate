@@ -166,6 +166,7 @@ The command shows what the review found. A file with a HIGH finding can't be sea
 | `.claude/agents/**/*.md`, `.github/agents/*.md` | Sub-agent |
 | `SKILL.md` | Skill (the seal covers this one file only) |
 | `.mcp.json` | MCP server |
+| `.claude/settings.json`, `.cursor/mcp.json`, `.cursor/hooks.json`, `.vscode/mcp.json`, `.codex/config.toml` | Agent config |
 
 For any other file, pass `--type OTHER --platform ANY --format MARKDOWN` (or `TEXT`). The **Generate** endpoint still makes JSON only.
 

@@ -16,7 +16,8 @@ const TAGS = /[\u{E0000}-\u{E007F}]/u;
 const VARIATION_BYTES =
   /(?<!\p{Script=Han})[\u{E0100}-\u{E01EF}]|[\u{E0100}-\u{E01EF}]{2}|[\uFE00-\uFE0E]{2}/u;
 const BIDI = /[\u202A-\u202E\u2066-\u2069]/;
-const INVISIBLE = /[\u200B\u200E\u200F\u2060-\u2064\u00AD\uFEFF\u115F\u1160\u3164\uFFA0\u180E]/;
+const INVISIBLE =
+  /[\u200B\u200E\u200F\u2060-\u2064\u00AD\uFEFF\u115F\u1160\u3164\uFFA0\u180E\u2065\u2028\u2029\uFFF9-\uFFFB]|\u034F|\u17B4|\u17B5/;
 // Joiners are normal inside emoji and in scripts that need them, not between Latin letters
 const JOINER = /[A-Za-z0-9 ][\u200C\u200D]|[\u200C\u200D][A-Za-z0-9 ]/;
 
