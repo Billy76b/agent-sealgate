@@ -1,0 +1,40 @@
+# The signer and the agent in separate containers. The agent gets the token and
+# read-only instructions; only the signer gets the key and the log.
+services:
+  signer:
+    build:
+      context: ../..
+      dockerfile: examples/signer/Dockerfile
+    environment:
+      SEALGATE_AGENT_KEY: ${SEALGATE_AGENT_KEY:?set it in .env}
+      SEALGATE_SIGNER_TOKEN: ${SEALGATE_SIGNER_TOKEN:?set it in .env}
+      SEALGATE_SIGNER_HOST: 0.0.0.0
+    volumes:
+      - ./signer.json:/config/signer.json:ro
+      - ./instructions:/config/instructions:ro
+      - signer-log:/log
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    networks: [signing]
+
+  # Replace the image and command with your agent
+  agent:
+    image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+    environment:
+      SIGNER_URL: http://signer:8791
+      SEALGATE_SIGNER_TOKEN: ${SEALGATE_SIGNER_TOKEN}
+    volumes:
+      - ./instructions:/agent/instructions:ro
+    command: ['sleep', 'infinity']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    networks: [signing, internet]
+
+networks:
+  signing:
+    internal: true
+  internet: {}
+
+volumes:
+  signer-log:
