@@ -89,3 +89,15 @@ export function agentFileKind(
 ): { type: string; platform: string; format: 'JSON' | 'MARKDOWN' | 'TEXT' } | null;
 /** The text that gets signed: strict UTF-8, no BOM, LF line endings. Throws on hidden controls. */
 export function sealText(bytes: Uint8Array | string): string;
+
+export type ActionRule = 'allow' | 'approve' | 'deny';
+/** The actions a sealed file lists under `sealgate-actions`, or null. Throws if unreadable. */
+export function sealedActions(artifact: SealgateArtifact): Map<string, ActionRule> | null;
+/** Verify the seal, then check one action against its list. Unlisted actions are refused. */
+export function authorizeAction(
+  artifact: SealgateArtifact,
+  action: string,
+  options?: VerifyOptions & {
+    approve?: (action: string, artifact: SealgateArtifact) => boolean | Promise<boolean>;
+  }
+): Promise<{ allowed: boolean; reason: string }>;

@@ -368,7 +368,38 @@ async function verify(artifact, options = {}) {
   }
 }
 
+/**
+ * May an agent running this sealed file take an action? Call it before the
+ * action, in the tool that performs it: the seal can't stop an agent by itself.
+ *
+ * The seal is verified first (same options as verify()). Anything not listed is
+ * refused. An action marked 'approve' runs only if options.approve, your own
+ * prompt to a person, returns true.
+ *
+ * @returns {Promise<{ allowed: boolean, reason: string }>}
+ */
+async function authorizeAction(artifact, action, options = {}) {
+  const refused = (reason) => ({ allowed: false, reason });
+  const seal = await verify(artifact, options);
+  if (!seal.valid) return refused(seal.error || 'The seal is not valid');
+  try {
+    const actions = files.sealedActions(artifact);
+    if (!actions) return refused('The sealed file lists no actions');
+    const rule = actions.get(action);
+    if (rule === 'allow') return { allowed: true, reason: 'Listed as allow' };
+    if (rule !== 'approve') return refused(`${action} is not allowed by the sealed file`);
+    if (typeof options.approve !== 'function') return refused(`${action} needs a person's approval`);
+    return (await options.approve(action, artifact)) === true
+      ? { allowed: true, reason: 'Approved by a person' }
+      : refused(`${action} was not approved`);
+  } catch (err) {
+    return refused(err.message);
+  }
+}
+
 module.exports = {
+  authorizeAction,
+  sealedActions: files.sealedActions,
   verifySignature,
   checkRevocation,
   verify,

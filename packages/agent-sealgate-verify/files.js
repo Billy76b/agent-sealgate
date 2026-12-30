@@ -195,7 +195,67 @@ function requiredSeals(root, { agentFiles, paths = [] } = {}) {
   return { manifests, problems };
 }
 
+const ACTION_RULES = new Set(['allow', 'approve', 'deny']);
+const ACTION_NAME = /^[A-Za-z][\w.:-]{0,79}$/;
+
+/**
+ * The actions a sealed file lists under `sealgate-actions`, as a Map of name to
+ * 'allow', 'approve' or 'deny'. The list is part of the signed content, so
+ * changing it breaks the seal. null means the file has no list. Throws on
+ * anything that could be read two ways.
+ *
+ * Markdown and text:        JSON:
+ *   ---                       { "sealgate-actions": { "send_payment": "approve" } }
+ *   sealgate-actions:
+ *     send_payment: approve
+ *   ---
+ */
+function sealedActions(artifact) {
+  const code = String((artifact && artifact.code) || '');
+  let pairs;
+  if (artifact.signatureVersion === 3) {
+    const front = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(code);
+    if (!front) return null;
+    const lines = front[1].split('\n');
+    const starts = lines.flatMap((l, i) => (/^["']?sealgate-actions["']?[ \t]*:/.test(l) ? [i] : []));
+    if (starts.length === 0) return null;
+    if (starts.length > 1 || !/^sealgate-actions:[ \t]*$/.test(lines[starts[0]])) {
+      throw new Error('sealgate-actions must appear once, followed by indented lines');
+    }
+    pairs = [];
+    for (const line of lines.slice(starts[0] + 1)) {
+      if (!line.trim() || line.trimStart().startsWith('#')) continue;
+      if (!/^[ \t]/.test(line)) break;
+      const m = /^[ \t]+([^\s:][^\s]*?):[ \t]+([a-z]+)[ \t]*(?:#.*)?$/.exec(line);
+      if (!m) throw new Error(`Can't read this action line: ${line.trim()}`);
+      pairs.push([m[1], m[2]]);
+    }
+  } else {
+    let parsed;
+    try {
+      parsed = JSON.parse(code);
+    } catch {
+      return null;
+    }
+    const list = parsed && parsed['sealgate-actions'];
+    if (list === undefined) return null;
+    if (!list || typeof list !== 'object' || Array.isArray(list)) {
+      throw new Error('sealgate-actions must be an object');
+    }
+    pairs = Object.entries(list);
+  }
+  const actions = new Map();
+  for (const [name, rule] of pairs) {
+    if (!ACTION_NAME.test(name) || !ACTION_RULES.has(rule) || actions.has(name)) {
+      throw new Error(`Bad or repeated action: ${name}`);
+    }
+    actions.set(name, rule);
+  }
+  return actions;
+}
+
 module.exports = {
+  sealedActions,
   SEAL_SUFFIX,
   agentFileKind,
   sealText,

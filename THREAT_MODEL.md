@@ -90,6 +90,10 @@ Limits of sealed Markdown and text files:
 - The 90-day expiry is applied by the server only; offline signature checks don't apply it.
 - Without `require-agent-files`, deleting a seal file means nothing checks that file.
 
+## If the signing key leaks
+
+Whoever holds the key can make seals that pass offline checks, under any userId, so trusted-user lists don't help. Online checks refuse an ID the server never issued. Recovery is in [KEY-ROTATION.md](KEY-ROTATION.md): make a new key, revoke the old one on the server **and in every verifier's settings**, then seal the files again. Verifiers don't pick up revocations from the server by themselves.
+
 ## Assumptions
 
 - The signing seed is generated randomly, kept in a secret store, and never committed.

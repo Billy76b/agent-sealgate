@@ -180,7 +180,8 @@ Sealed text uses LF line endings. A Windows copy with CRLF still passes, and the
 In CI, require a seal on every agent file, so that deleting a seal can't hide a change:
 
 ```yaml
-- uses: Billy76b/agent-sealgate/packages/agent-sealgate-action@main
+# Pin a full commit, not a branch, so the check can't change under you
+- uses: Billy76b/agent-sealgate/packages/agent-sealgate-action@<commit sha>
   with:
     trusted-keys: <issuer public key>
     trusted-users: <your userId>
@@ -191,6 +192,32 @@ In CI, require a seal on every agent file, so that deleting a seal can't hide a 
 ```
 
 The CLI has the same options: `--require-agent-files`, `--require <path>`, `--strict-path`.
+
+## Allowed actions
+
+A sealed file can say what an agent may do. Put the list in the file's settings block, so it is signed with everything else and can't be changed without breaking the seal:
+
+```markdown
+---
+sealgate-actions:
+  read_invoice: allow
+  send_payment: approve
+  delete_records: deny
+---
+```
+
+For a JSON file, use a top-level `"sealgate-actions"` object with the same names and values. Then ask before each action, in the tool that performs it:
+
+```js
+const { authorizeAction } = require('agent-sealgate-verify');
+const { allowed, reason } = await authorizeAction(manifest, 'send_payment', {
+  trustedKeys, trustedUsers, apiUrl, requireRevocation: true,
+  approve: async (action) => askAPerson(action), // only for actions marked approve
+});
+if (!allowed) throw new Error(reason);
+```
+
+Anything not listed is refused. The review warns when a risky action (payment, delete, send, deploy) is marked `allow`. This only protects actions whose tool makes the check: a seal can't stop an agent by itself.
 
 ## Agent identity
 
