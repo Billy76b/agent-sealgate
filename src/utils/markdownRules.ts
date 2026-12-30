@@ -143,9 +143,38 @@ function field(front: string, name: string): string | undefined {
   );
   return m ? m[1].trim() : undefined;
 }
+/**
+ * Lines a tool's YAML reader could take differently from these rules. Cursor
+ * writes globs unquoted (`globs: *.ts`), so those are left alone.
+ */
+function oddFrontmatter(front: string): string | null {
+  const seen = new Set<string>();
+  let key = '';
+  let block = false; // inside a `key: |` or `key: >` text block
+  for (const line of front.split('\n')) {
+    if (!line.trim() || line.trimStart().startsWith('#')) continue;
+    if (block && /^[ \t]/.test(line)) continue;
+    block = false;
+    const top = /^([A-Za-z_][\w.-]*)[ \t]*:(?:[ \t]+(.*))?$/.exec(line);
+    if (top) {
+      key = top[1];
+      if (seen.has(key)) return `The key "${key}" appears twice`;
+      seen.add(key);
+      block = /^[|>]/.test(top[2] ?? '');
+    } else if (!/^(?:[ \t]|-(?:[ \t]|$))/.test(line)) {
+      return "A line in the settings block can't be read";
+    }
+    const value = top ? (top[2] ?? '') : line.trim().replace(/^-[ \t]*/, '');
+    if (key !== 'globs' && (/^[&*][^\s,]/.test(value) || /^<<[ \t]*:/.test(line.trim()))) {
+      return 'Uses YAML anchors or aliases';
+    }
+  }
+  return null;
+}
+
 export function frontmatterFindings(text: string, type: string): Finding[] {
   const out: Finding[] = [];
-  const { front } = splitFrontmatter(text);
+  let { front } = splitFrontmatter(text);
   if (front === null) {
     if (/^\s+---[ \t]*\n[\s\S]*?\n---/.test(text) || type === 'SUB_AGENT' || type === 'SKILL')
       out.push({
@@ -155,6 +184,10 @@ export function frontmatterFindings(text: string, type: string): Finding[] {
       });
     return out;
   }
+  // A quoted key means the same as a plain one
+  front = front.replace(/^(["'])([A-Za-z_][\w.-]*)\1(?=[ \t]*:)/gm, '$2');
+  const odd = oddFrontmatter(front);
+  if (odd) out.push({ severity: 'MEDIUM', category: 'FRONTMATTER_UNREADABLE', description: odd });
   const bare = (v: string) =>
     /(?:^|[\s,[\]"'-])Bash(?:\(\s*(?:\*|:\*)\s*\))?(?=$|[\s,\]"'])/.test(v);
   const allowed = field(front, 'allowed-tools');
