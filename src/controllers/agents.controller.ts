@@ -68,6 +68,26 @@ export class AgentsController {
     }
   }
 
+  /** POST /api/agents/:id/domain — show a domain the owner proved by DNS (API key) */
+  async verifyDomain(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const agent = await agentService.verifyDomain(req.user!.id, req.params.id, req.body ?? {});
+      res.json({ success: true, data: agent });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /** DELETE /api/agents/:id/domain (API key) */
+  async removeDomain(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const agent = await agentService.removeDomain(req.user!.id, req.params.id);
+      res.json({ success: true, data: agent });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   /** PUT /api/agents/:id/seal — change the sealed files (API key + agent key proof) */
   async reseal(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {

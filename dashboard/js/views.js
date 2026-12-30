@@ -398,7 +398,13 @@ export function agentView({ agent }, on) {
           null,
           h('p', null, h('a', { href: '#agents' }, 'All agents')),
           h('h1', null, agent.name),
-          h('p', null, `Owned by ${agent.owner}`),
+          h(
+            'p',
+            null,
+            agent.verifiedDomain
+              ? `Owned by ${agent.owner} · verified domain: ${agent.verifiedDomain}`
+              : `Owned by ${agent.owner} (name not verified)`
+          ),
           h('p', null, health(agent)),
           agent.issues.map((i) => h('p', { class: 'issue' }, i.message)),
           !live &&
