@@ -55,7 +55,12 @@ const SCAN_PATH = process.env.INPUT_SCAN_PATH || '.claude';
 const FAIL_ON_REVOKED = process.env.INPUT_FAIL_ON_REVOKED !== 'false';
 const FAIL_ON_UNSIGNED = process.env.INPUT_FAIL_ON_UNSIGNED !== 'false';
 const FAIL_ON_REVOCATION_ERROR = process.env['INPUT_FAIL_ON_REVOCATION_ERROR'] !== 'false';
-const ALLOW_LEGACY = process.env['INPUT_ALLOW_LEGACY'] !== 'false';
+const ALLOW_LEGACY = process.env['INPUT_ALLOW_LEGACY'] === 'true';
+const TRUSTED_USERS = new Set([process.env['INPUT_TRUSTED_USERS'] || '', process.env.SEALGATE_TRUSTED_USERS || '']
+    .join(',')
+    .split(/[,\n]/)
+    .map((u) => u.trim())
+    .filter(Boolean));
 const ED25519_PUBLIC_KEY_BYTES = 32;
 function normalizeKey(key) {
     if (typeof key !== 'string' || key.trim() === '')
@@ -107,7 +112,12 @@ async function verifySignature(artifact, trustedKeys) {
     const keyBytes = base64ToBytes(artifact.publicKey);
     const cryptoKey = await crypto_1.webcrypto.subtle.importKey('raw', keyBytes, { name: 'Ed25519' }, false, ['verify']);
     const ok = await crypto_1.webcrypto.subtle.verify('Ed25519', cryptoKey, sigBytes, message);
-    return ok ? { ok: true } : { ok: false, reason: 'Signature does not match the content' };
+    if (!ok)
+        return { ok: false, reason: 'Signature does not match the content' };
+    if (TRUSTED_USERS.size && !TRUSTED_USERS.has(artifact.userId)) {
+        return { ok: false, reason: 'Untrusted signer (userId is not in trusted-users)' };
+    }
+    return { ok: true };
 }
 function checkTargetFile(manifestPath, artifact) {
     const target = manifestPath.slice(0, -'.sealgate.json'.length);

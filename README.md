@@ -141,7 +141,9 @@ node /path/to/agent-sealgate/packages/agent-sealgate-scan/bin/sealgate-scan.js .
 
 **Revocation needs your server's address.** There is no central Agent Sealgate service. Signature checks work fully offline. To also check whether an artifact was revoked, point the verifier at your own server: `apiUrl` in the library, `--api-url` or `SEALGATE_API_URL` for the CLI, or the Action's `api-url` input. Without one, revocation is skipped with a warning. Use `requireRevocation: true` (library) or `--strict-revocation` (CLI) to fail instead. The CLI accepts plain `http://` only for `localhost`; anything else must be `https://`.
 
-**Trusted keys are required.** A manifest's own `publicKey` is never trusted on its say-so. Verification only passes when that key matches one you configured (the `trustedKeys` option, `--trusted-key`, `--trusted-keys-file`, the Action's `trusted-keys` input, or `SEALGATE_TRUSTED_KEYS`). With no keys configured, verification fails closed. New manifests use signature version 2, which also signs the artifact ID; version 1 manifests still verify with a warning unless you turn legacy support off. The CLI and Action also check that `X.sealgate.json` matches the file `X` next to it. See the threat model.
+**Trusted keys are required.** A manifest's own `publicKey` is never trusted on its say-so. Verification only passes when that key matches one you configured (the `trustedKeys` option, `--trusted-key`, `--trusted-keys-file`, the Action's `trusted-keys` input, or `SEALGATE_TRUSTED_KEYS`). With no keys configured, verification fails closed. New manifests use signature version 2, which also signs the artifact ID; version 1 manifests are rejected unless you turn legacy support on (`allowLegacy`, `--allow-legacy=true`, or the Action's `allow-legacy`).
+
+**Set trusted users on a shared server.** Anyone who can sign up to a server can have it seal a file, so its key alone doesn't say who sealed it. List the userIds you accept: the `trustedUsers` option, `--trusted-user`, the Action's `trusted-users` input, or `SEALGATE_TRUSTED_USERS`. The CLI and Action also check that `X.sealgate.json` matches the file `X` next to it. See the threat model.
 
 ## Agent identity
 
@@ -223,7 +225,7 @@ Use `overlapSeconds: 0` when the old key may be stolen, so it stops at once. To 
 
 Three ways, from simplest:
 
-- **Ask your Agent Sealgate server:** `verifyWithServer(req, { apiUrl })`, which calls `POST /api/agents/verify`. The server also handles replay protection.
+- **Ask your Agent Sealgate server:** `verifyWithServer(req, { apiUrl, expectedAuthority: 'shop.example' })`, which calls `POST /api/agents/verify`. The server also handles replay protection.
 - **Check locally against your server:** `verifyAgentRequest(req, { apiUrl })` fetches the agent's key directory and public record, then checks everything in your process. Keep a shared `nonceStore` if you run more than one process.
 - **Pinned records:** `verifyAgentRequest(req, { agents: [record] })` with agent records you saved yourself (as `GET /api/agents/:id` returns them). Add `revocationUrl: 'https://your-sealgate.example/api/agents/revoked'` and the library fetches the revocation list (kept for `revocationTtlSeconds`, 60 by default), so a revoked agent or key is refused within a minute. If the list can't be loaded and none was loaded before, the check fails closed. Without `revocationUrl` the check is fully offline and won't see later revocations.
 

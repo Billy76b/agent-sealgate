@@ -41,13 +41,17 @@ export interface AgentRecord {
   revokedAt: string | null;
   revokedReason: string | null;
   createdAt: string;
-  sealedFiles: Array<{ artifactId: string; contentHash: string; valid: boolean }>;
+  sealedFiles: Array<{ artifactId: string; contentHash: string; valid: boolean; expiresAt?: string | null }>;
   /** Every key the agent has had, newest first */
   keys?: AgentKeyRecord[];
 }
 
 export interface RevocationList {
   generatedAt: string;
+  /** Sealed files that are revoked or expired */
+  files?: Array<{ artifactId: string; at: string | null }>;
+  /** Each active agent's current seal, as SHA-256(agentId) and SHA-256(agentId:sealHash) */
+  seals?: Array<{ agent: string; seal: string }>;
   agents: Array<{ id: string; revokedAt: string }>;
   keys: Array<{ keyid: string; agentId: string; reason: 'revoked' | 'retired'; at: string }>;
 }
@@ -93,6 +97,8 @@ export interface AgentCheck {
 }
 
 export interface VerifyAgentOptions {
+  /** Your own host(s). Requests signed for any other host are refused. */
+  expectedAuthority?: string | string[];
   /** Extra checks that may refuse a request after the built-in checks pass */
   checks?: AgentCheck[];
   /** The Agent Sealgate server you trust */
@@ -162,6 +168,6 @@ export function verifyAgentRequest(
 ): Promise<AgentVerifyResult>;
 export function verifyWithServer(
   request: AgentHttpRequest,
-  options?: { apiUrl?: string }
+  options: { apiUrl?: string; expectedAuthority: string | string[] }
 ): Promise<AgentVerifyResult>;
 export function createMemoryNonceStore(): NonceStore;

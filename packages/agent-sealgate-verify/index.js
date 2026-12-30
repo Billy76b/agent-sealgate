@@ -110,6 +110,20 @@ function resolveTrustedKeys(trustedKeys, revokedKeys) {
 }
 
 /**
+ * The accounts whose seals you accept, from an option (array or comma-separated
+ * string) or SEALGATE_TRUSTED_USERS. null means no list was given.
+ */
+function resolveTrustedUsers(trustedUsers) {
+  let source = trustedUsers;
+  if (source === undefined || source === null) {
+    source = typeof process !== 'undefined' && process.env ? process.env.SEALGATE_TRUSTED_USERS : '';
+    if (!source) return null;
+  }
+  const list = Array.isArray(source) ? source : String(source).split(',');
+  return new Set(list.map((u) => String(u).trim()).filter(Boolean));
+}
+
+/**
  * True if `publicKey` is one of the trusted issuer keys.
  */
 function isTrustedKey(publicKey, trustedKeys) {
@@ -140,7 +154,8 @@ function canonicalMessage(artifact) {
  * issuer key.
  *
  * Returns false when the signature does not verify OR when the artifact's
- * publicKey is not one of the trusted issuer keys. Throws when the artifact
+ * publicKey is not one of the trusted issuer keys, its userId is not in
+ * trustedUsers (when given), or it is a v1 signature and allowLegacy is not true. Throws when the artifact
  * is malformed or when no trusted key is configured.
  *
  * @param {Object} artifact - code, type, userId, timestamp, signature, publicKey
@@ -148,6 +163,8 @@ function canonicalMessage(artifact) {
  * @param {Object} [options]
  * @param {string[]|string} [options.trustedKeys] - trusted issuer keys (base64)
  * @param {string[]|string} [options.revokedKeys] - issuer keys to refuse even if trusted
+ * @param {string[]|string} [options.trustedUsers] - userIds whose seals you accept
+ * @param {boolean} [options.allowLegacy=false] - accept v1 signatures
  * @returns {Promise<boolean>}
  */
 async function verifySignature(artifact, options = {}) {
@@ -172,6 +189,9 @@ async function verifySignature(artifact, options = {}) {
   if (!isTrustedKey(publicKey, trusted)) {
     return false;
   }
+  if (artifact.signatureVersion !== 2 && options.allowLegacy !== true) return false;
+  const users = resolveTrustedUsers(options.trustedUsers);
+  if (users && !users.has(userId)) return false;
 
   const message = encodeUtf8(canonicalMessage(artifact));
   const sigBytes = base64ToBytes(signature);
@@ -264,7 +284,8 @@ function nodeHttpGet(url) {
  * @param {string} [options.apiUrl] - revocation API base URL
  * @param {boolean} [options.offline] - skip the revocation check
  * @param {boolean} [options.requireRevocation=false] - fail when no revocation API is configured
- * @param {boolean} [options.allowLegacy=true] - accept v1 signatures, which do not bind artifactId
+ * @param {string[]|string} [options.trustedUsers] - userIds whose seals you accept
+ * @param {boolean} [options.allowLegacy=false] - accept v1 signatures, which do not bind artifactId
  * @returns {Promise<{ valid: boolean, revoked: boolean, revokedAt?: string, error?: string, warnings?: string[] }>}
  */
 async function verify(artifact, options = {}) {
@@ -285,7 +306,7 @@ async function verify(artifact, options = {}) {
     }
 
     if (artifact && artifact.signatureVersion !== 2) {
-      if (options.allowLegacy === false) {
+      if (options.allowLegacy !== true) {
         return {
           valid: false,
           revoked: false,
@@ -295,7 +316,20 @@ async function verify(artifact, options = {}) {
       warnings.push('Legacy v1 signature: artifactId is not covered by the signature');
     }
 
-    const signatureValid = await verifySignature(artifact, { trustedKeys: [...trusted] });
+    const users = resolveTrustedUsers(options.trustedUsers);
+    if (users && artifact && !users.has(artifact.userId)) {
+      return {
+        valid: false,
+        revoked: false,
+        error: 'Untrusted signer — this userId is not in your trusted users list',
+      };
+    }
+
+    const signatureValid = await verifySignature(artifact, {
+      trustedKeys: [...trusted],
+      trustedUsers: options.trustedUsers,
+      allowLegacy: options.allowLegacy,
+    });
     if (!signatureValid) {
       return {
         valid: false,

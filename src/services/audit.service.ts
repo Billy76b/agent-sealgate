@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { AuditAction, AuditStatus, AuditSeverity, RetentionPolicy } from '@prisma/client';
 import { controlPrisma as prisma } from '../config/controlPlane';
 import { Request } from 'express';
+import { normalizeIp } from './botGate.service';
 
 // Auto-severity per action
 const ACTION_SEVERITY: Partial<Record<AuditAction, AuditSeverity>> = {
@@ -685,12 +686,8 @@ export class AuditService {
 
   private getIp(req?: Request): string | undefined {
     if (!req) return undefined;
-    return (
-      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-      (req.headers['x-real-ip'] as string) ||
-      req.socket?.remoteAddress ||
-      undefined
-    );
+    // req.ip follows TRUST_PROXY; forwarding headers are never read directly
+    return normalizeIp(req.ip || req.socket?.remoteAddress) || undefined;
   }
 
   private getRequestId(req?: Request): string | undefined {

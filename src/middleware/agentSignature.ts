@@ -9,11 +9,23 @@ export interface AgentRequest extends Request {
   rawBody?: Buffer;
 }
 
+/**
+ * The URL an agent must have signed. It comes from our configured public address,
+ * never the client's Host header. With none configured in production this is
+ * empty, so signature checks fail closed.
+ */
+function requestUrl(req: AgentRequest): string {
+  const base = process.env.PUBLIC_URL || process.env.APP_URL;
+  if (base) return `${new URL(base).origin}${req.originalUrl}`;
+  if (process.env.NODE_ENV === 'production') return '';
+  return `${req.protocol}://${req.get('host') ?? 'localhost'}${req.originalUrl}`;
+}
+
 /** The absolute URL and raw body of an Express request, for signature checks. */
 export function toIncomingRequest(req: AgentRequest): IncomingAgentRequest {
   return {
     method: req.method,
-    url: `${req.protocol}://${req.get('host') ?? 'localhost'}${req.originalUrl}`,
+    url: requestUrl(req),
     headers: req.headers,
     body: req.rawBody,
   };

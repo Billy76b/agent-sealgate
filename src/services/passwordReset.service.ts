@@ -3,6 +3,7 @@ import { controlPrisma as prisma } from '../config/controlPlane';
 import { hashPassword } from '../utils/hash';
 import { AppError } from '../middleware/errorHandler';
 import { ErrorCode } from '../types';
+import { apiKeyService } from './apiKey.service';
 
 const TOKEN_EXPIRY_MS = 60 * 60 * 1000; // 1 hour
 
@@ -59,10 +60,19 @@ export class PasswordResetService {
 
     const passwordHash = await hashPassword(newPassword);
 
+    // Lock out anyone else holding this account: end every session and replace the
+    // API key with one nobody has seen. The owner gets a new one from
+    // POST /api/auth/rotate-key after signing in.
+    const { apiKeyHash, apiKeyPrefix } = apiKeyService.issue();
+
     await prisma.$transaction([
       prisma.user.update({
         where: { id: record.userId },
-        data: { passwordHash },
+        data: { passwordHash, apiKeyHash, apiKeyPrefix },
+      }),
+      prisma.refreshToken.updateMany({
+        where: { userId: record.userId, revoked: false },
+        data: { revoked: true },
       }),
       prisma.passwordResetToken.update({
         where: { tokenHash },

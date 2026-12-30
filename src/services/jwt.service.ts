@@ -106,8 +106,18 @@ export class JWTService {
     accessToken: string;
     refreshToken: string;
   }> {
-    // Verify refresh token and get user ID
-    const userId = await this.verifyRefreshToken(refreshToken);
+    // Swap the token in one statement so two requests can't both use it
+    const { count } = await prisma.refreshToken.updateMany({
+      where: { token: refreshToken, revoked: false, expiresAt: { gt: new Date() } },
+      data: { revoked: true },
+    });
+    const stored = await prisma.refreshToken.findUnique({ where: { token: refreshToken } });
+    if (count === 0 || !stored) {
+      // A swapped or logged-out token coming back is treated as theft
+      if (stored?.revoked) await this.revokeAllUserTokens(stored.userId);
+      throw new AppError(401, 'Invalid refresh token', ErrorCode.UNAUTHORIZED);
+    }
+    const userId = stored.userId;
 
     // Get user details
     const user = await prisma.user.findUnique({
@@ -117,12 +127,6 @@ export class JWTService {
     if (!user) {
       throw new AppError(404, 'User not found', ErrorCode.NOT_FOUND);
     }
-
-    // Revoke old refresh token
-    await prisma.refreshToken.update({
-      where: { token: refreshToken },
-      data: { revoked: true },
-    });
 
     // Generate new tokens
     const accessToken = this.generateAccessToken({

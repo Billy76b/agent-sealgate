@@ -437,3 +437,20 @@ export class MemoryNonceStore {
     return true;
   }
 }
+
+/** True when the URL's host is one of the hosts the verifier expects. */
+export function authorityMatches(url: string, expected: string | string[]): boolean {
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    return false;
+  }
+  return ([] as string[]).concat(expected).some((e) => {
+    try {
+      return new URL(e.includes('://') ? e : `${target.protocol}//${e}`).host === target.host;
+    } catch {
+      return false;
+    }
+  });
+}

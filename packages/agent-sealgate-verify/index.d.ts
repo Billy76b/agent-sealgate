@@ -30,6 +30,10 @@ export interface TrustOptions {
   trustedKeys?: string[] | string;
   /** Issuer keys to refuse even if trusted (default: SEALGATE_REVOKED_KEYS) */
   revokedKeys?: string[] | string;
+  /** userIds whose seals you accept (default: SEALGATE_TRUSTED_USERS). Set it on a server with open sign-up. */
+  trustedUsers?: string[] | string;
+  /** Accept legacy v1 signatures that do not bind artifactId. Default false. */
+  allowLegacy?: boolean;
 }
 
 export interface VerifyOptions extends TrustOptions {
@@ -39,8 +43,6 @@ export interface VerifyOptions extends TrustOptions {
   offline?: boolean;
   /** Fail when no revocation API URL is configured, instead of warning. Default false. */
   requireRevocation?: boolean;
-  /** Accept legacy v1 signatures that do not bind artifactId. Default true. */
-  allowLegacy?: boolean;
 }
 
 /**

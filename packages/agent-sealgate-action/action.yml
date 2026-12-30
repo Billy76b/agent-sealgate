@@ -18,6 +18,12 @@ inputs:
       Comma- or newline-separated base64 Ed25519 public keys of issuers you trust.
       Required. A manifest's own publicKey is never trusted by itself.
     required: true
+  trusted-users:
+    description: >-
+      Comma- or newline-separated userIds whose seals you accept. Set it whenever
+      the trusted key belongs to a shared server with open sign-up.
+    required: false
+    default: ''
   scan-path:
     description: Directory to scan for artifact manifest files
     required: false
@@ -38,7 +44,7 @@ inputs:
   allow-legacy:
     description: Accept v1 signatures, which don't cover the artifact id
     required: false
-    default: 'true'
+    default: 'false'
 
 outputs:
   verified-count:

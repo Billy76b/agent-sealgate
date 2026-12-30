@@ -11,6 +11,8 @@ import {
   IncomingAgentRequest,
   jwkThumbprint,
   MemoryNonceStore,
+  authorityMatches,
+  contentHash,
   parseAgentRequest,
   publicJwk,
   registrationMessage,
@@ -30,6 +32,7 @@ export interface SealedFileView {
   contentHash: string;
   /** False once the sealed file was revoked or has expired */
   valid: boolean;
+  expiresAt: string | null;
 }
 
 export interface AgentKeyView {
@@ -128,6 +131,7 @@ function toView(agent: AgentRow, now = new Date()): AgentView {
       artifactId: a.artifactId,
       contentHash: a.contentHash,
       valid: a.artifact.verified && (!a.artifact.expiresAt || a.artifact.expiresAt > now),
+      expiresAt: a.artifact.expiresAt ? a.artifact.expiresAt.toISOString() : null,
     })),
     keys: agent.keys.map((k) => ({
       keyid: k.keyThumbprint,
@@ -378,7 +382,7 @@ export class AgentService {
    * revoked agents, and keys that were revoked or rotated out.
    */
   async revocations(now = new Date()) {
-    const [agents, keys] = await Promise.all([
+    const [agents, keys, files, active] = await Promise.all([
       controlPrisma.agent.findMany({
         where: { status: 'REVOKED' },
         select: { id: true, revokedAt: true },
@@ -394,8 +398,27 @@ export class AgentService {
           revokedAt: true,
         },
       }),
+      controlPrisma.artifactIndex.findMany({
+        where: { agents: { some: {} }, OR: [{ verified: false }, { expiresAt: { lte: now } }] },
+        select: { id: true, expiresAt: true },
+      }),
+      controlPrisma.agent.findMany({
+        where: { status: 'ACTIVE' },
+        select: { id: true, sealHash: true },
+      }),
     ]);
     return {
+      // Sealed files that no longer pass, and each active agent's current seal.
+      // Seals are hashed with the agent ID, so only someone who already knows an
+      // agent can find its entry: the list doesn't reveal who is registered.
+      files: files.map((f) => ({
+        artifactId: f.id,
+        at: f.expiresAt && f.expiresAt <= now ? f.expiresAt.toISOString() : null,
+      })),
+      seals: active.map((a) => ({
+        agent: contentHash(a.id),
+        seal: contentHash(`${a.id}:${a.sealHash}`),
+      })),
       generatedAt: now.toISOString(),
       agents: agents.map((a) => ({ id: a.id, revokedAt: a.revokedAt?.toISOString() ?? null })),
       keys: keys.map((k) => ({
@@ -481,12 +504,18 @@ export class AgentService {
    */
   async verifyRequest(
     req: IncomingAgentRequest,
-    options: { now?: number; maxAgeSeconds?: number } = {}
+    options: { now?: number; maxAgeSeconds?: number; expectedAuthority?: string | string[] } = {}
   ): Promise<AgentVerifyResult> {
     const maxAge = options.maxAgeSeconds ?? DEFAULT_MAX_AGE_SECONDS;
     const parsed = parseAgentRequest(req, { now: options.now, maxAgeSeconds: maxAge });
     if (!parsed.ok) return { valid: false, error: parsed.error };
     const sig = parsed.value;
+    if (
+      options.expectedAuthority !== undefined &&
+      !authorityMatches(req.url, options.expectedAuthority)
+    ) {
+      return { valid: false, error: 'Request was signed for a different host' };
+    }
 
     const key = await controlPrisma.agentKey.findUnique({
       where: { keyThumbprint: sig.keyid },

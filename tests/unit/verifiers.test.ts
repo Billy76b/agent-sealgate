@@ -107,17 +107,33 @@ describe('agent-sealgate-verify', () => {
     await expect(verifyLib.verifySignature(m, { trustedKeys: [ISSUER_KEY] })).resolves.toBe(false);
   });
 
-  it('accepts legacy v1 with a warning, and can be told to reject it', async () => {
+  it('rejects legacy v1 by default, and accepts it with a warning when asked', async () => {
     const m = makeManifest(issuer, CODE, 'art_1', 1);
-    const ok = await verifyLib.verify(m, { trustedKeys: [ISSUER_KEY], offline: true });
+    const ok = await verifyLib.verify(m, {
+      trustedKeys: [ISSUER_KEY],
+      offline: true,
+      allowLegacy: true,
+    });
     expect(ok.valid).toBe(true);
     expect(ok.warnings?.[0]).toMatch(/Legacy v1/);
+    await expect(verifyLib.verifySignature(m, { trustedKeys: [ISSUER_KEY] })).resolves.toBe(false);
     const strict = await verifyLib.verify(m, {
       trustedKeys: [ISSUER_KEY],
       offline: true,
-      allowLegacy: false,
     });
     expect(strict.valid).toBe(false);
+  });
+
+  it('refuses a signer that is not in the trusted users list', async () => {
+    const m = makeManifest(issuer, CODE);
+    const opts = { trustedKeys: [ISSUER_KEY], offline: true };
+    expect((await verifyLib.verify(m, { ...opts, trustedUsers: ['user_1'] })).valid).toBe(true);
+    const bad = await verifyLib.verify(m, { ...opts, trustedUsers: ['someone_else'] });
+    expect(bad.valid).toBe(false);
+    expect(bad.error).toMatch(/Untrusted signer/);
+    await expect(
+      verifyLib.verifySignature(m, { trustedKeys: [ISSUER_KEY], trustedUsers: [] })
+    ).resolves.toBe(false);
   });
 
   it('fails closed when the revocation service is unreachable', async () => {
@@ -180,6 +196,15 @@ describe('agent-sealgate-scan CLI', () => {
     const r = scan(dir, ['--trusted-key', ISSUER_KEY]);
     expect(r.status).toBe(1);
     expect(r.stdout).toMatch(/Untrusted issuer key/);
+  });
+
+  it('fails a signer outside --trusted-user', () => {
+    const dir = makeRepo({ 'x.sealgate.json': JSON.stringify(makeManifest(issuer, CODE)) });
+    const key = ['--trusted-key', ISSUER_KEY];
+    expect(scan(dir, [...key, '--trusted-user', 'user_1']).status).toBe(0);
+    const r = scan(dir, [...key, '--trusted-user', 'someone_else']);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(/Untrusted signer/);
   });
 
   it('exits 2 when no trusted key is configured', () => {
@@ -254,6 +279,16 @@ describe.each([
     const r = runAction(dir, { INPUT_TRUSTED_KEYS: ISSUER_KEY });
     expect(r.status).toBe(1);
     expect(r.stdout).toMatch(/Untrusted issuer key/);
+  });
+
+  it('fails a signer outside trusted-users', () => {
+    const dir = makeRepo({ 'x.sealgate.json': JSON.stringify(makeManifest(issuer, CODE)) });
+    const r = runAction(dir, {
+      INPUT_TRUSTED_KEYS: ISSUER_KEY,
+      INPUT_TRUSTED_USERS: 'someone_else',
+    });
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(/Untrusted signer/);
   });
 
   it('fails when no trusted key is configured', () => {

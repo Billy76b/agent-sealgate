@@ -318,7 +318,14 @@ export class AuthController {
     try {
       const { token, password } = resetPasswordSchema.parse(req.body);
       await passwordResetService.resetPassword(token, password);
-      res.status(200).json({ success: true, data: { message: 'Password updated successfully.' } });
+      res.status(200).json({
+        success: true,
+        data: {
+          message:
+            'Password updated. All sessions were signed out and your old API key no longer works. ' +
+            'Sign in, then get a new key from POST /api/auth/rotate-key.',
+        },
+      });
     } catch (error) {
       next(error);
     }

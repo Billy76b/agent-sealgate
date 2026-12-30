@@ -412,13 +412,14 @@ describe('agent library: verifyWithServer', () => {
     }) as unknown as typeof fetch;
     const res = await lib.verifyWithServer(
       { method: 'POST', url: 'https://x/y', headers: { a: 'b' }, body: Buffer.from('hi') },
-      { apiUrl: `${API}/` }
+      { apiUrl: `${API}/`, expectedAuthority: 'x' }
     );
     expect(res).toEqual({ valid: true });
     expect(sent.url).toBe(`${API}/api/agents/verify`);
     expect(JSON.parse(sent.body as string)).toEqual({
       method: 'POST',
       url: 'https://x/y',
+      expectedAuthority: 'x',
       headers: { a: 'b' },
       body: 'hi',
     });
@@ -435,7 +436,7 @@ describe('agent library: verifyWithServer', () => {
       async () => ({ status: 500, json: async () => ({}) }) as Response
     ) as unknown as typeof fetch;
     expect(
-      await lib.verifyWithServer({ method: 'GET', url: 'https://x', headers: {} }, { apiUrl: API })
+      await lib.verifyWithServer({ method: 'GET', url: 'https://x', headers: {} }, { apiUrl: API, expectedAuthority: 'x' })
     ).toEqual({
       valid: false,
       error: 'HTTP 500',
@@ -444,7 +445,7 @@ describe('agent library: verifyWithServer', () => {
       throw new Error('offline');
     }) as unknown as typeof fetch;
     expect(
-      await lib.verifyWithServer({ method: 'GET', url: 'https://x', headers: {} }, { apiUrl: API })
+      await lib.verifyWithServer({ method: 'GET', url: 'https://x', headers: {} }, { apiUrl: API, expectedAuthority: 'x' })
     ).toEqual({
       valid: false,
       error: 'offline',
@@ -611,5 +612,25 @@ describe('agent library: key lists and the revocation list', () => {
       revocationUrl: 'https://mint.example/r3',
     });
     expect(res.error).toBe('Agent key was rotated out');
+  });
+});
+
+describe('agent library: expected host', () => {
+  it('refuses a request signed for another host', async () => {
+    const { record, sign } = setup();
+    const opts = { agents: [record], now: NOW, nonceStore: lib.createMemoryNonceStore() };
+    const req = sign({ method: 'GET', url: 'https://other.example/x' });
+    const bad = await lib.verifyAgentRequest(req, { ...opts, expectedAuthority: 'shop.example' });
+    expect(bad.error).toBe('Request was signed for a different host');
+    const ok = await lib.verifyAgentRequest(req, { ...opts, expectedAuthority: 'other.example' });
+    expect(ok.valid).toBe(true);
+  });
+
+  it('will not ask the server to verify without one', async () => {
+    const res = await lib.verifyWithServer(
+      { method: 'GET', url: 'https://x', headers: {} },
+      { apiUrl: API }
+    );
+    expect(res).toEqual({ valid: false, error: 'expectedAuthority is required' });
   });
 });

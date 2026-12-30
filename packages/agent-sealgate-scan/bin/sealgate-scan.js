@@ -16,9 +16,12 @@
  *   --trusted-key        Trusted issuer public key, base64 (repeatable).
  *                        Also read from SEALGATE_TRUSTED_KEYS (comma-separated).
  *   --trusted-keys-file  File with one trusted base64 key per line
+ *   --trusted-user       userId whose seals you accept (repeatable). Also read from
+ *                        SEALGATE_TRUSTED_USERS (comma-separated). Set it when the
+ *                        server has open sign-up.
  *   --offline            Skip revocation check (signature only)
  *   --strict-revocation  Fail an artifact when its revocation check errors
- *   --allow-legacy=false Reject v1 signatures (artifactId not signed)
+ *   --allow-legacy=true  Accept v1 signatures (artifactId not signed; rejected by default)
  *   --json               Output results as JSON
  *   --no-fail-revoked    Don't exit 1 when a revoked artifact is found
  *   --no-fail-unsigned   Don't exit 1 when an artifact fails verification
@@ -74,7 +77,12 @@ const jsonOutput = hasFlag(['--json']);
 const failRevoked = !hasFlag(['--no-fail-revoked']);
 const failUnsigned = !hasFlag(['--no-fail-unsigned']);
 const strictRevocation = hasFlag(['--strict-revocation']);
-const allowLegacy = getArg(['--allow-legacy'], 'true') !== 'false';
+const allowLegacy = getArg(['--allow-legacy'], 'false') === 'true';
+const trustedUsers = new Set(
+  [...getAllArgs(['--trusted-user']), ...(process.env.SEALGATE_TRUSTED_USERS || '').split(',')]
+    .map((u) => u.trim())
+    .filter(Boolean)
+);
 
 const ED25519_PUBLIC_KEY_BYTES = 32;
 
@@ -160,7 +168,11 @@ async function verifySignature(artifact, trustedKeys) {
     'verify',
   ]);
   const ok = await webcrypto.subtle.verify('Ed25519', cryptoKey, sigBytes, message);
-  return ok ? { ok: true } : { ok: false, reason: 'Signature does not match the content' };
+  if (!ok) return { ok: false, reason: 'Signature does not match the content' };
+  if (trustedUsers.size && !trustedUsers.has(artifact.userId)) {
+    return { ok: false, reason: 'Untrusted signer (userId is not in your trusted users list)' };
+  }
+  return { ok: true };
 }
 
 /**

@@ -651,6 +651,24 @@ async function loadRevocations(url, ttlSeconds, now) {
   }
 }
 
+/** True when the URL's host is one of the hosts you expect to be signed for. */
+function authorityMatches(url, expected) {
+  let target;
+  try {
+    target = new URL(url);
+  } catch {
+    return false;
+  }
+  return [].concat(expected).some((e) => {
+    try {
+      const full = String(e).includes('://') ? e : `${target.protocol}//${e}`;
+      return new URL(full).host === target.host;
+    } catch {
+      return false;
+    }
+  });
+}
+
 /**
  * Verify a request signed by an Agent Sealgate agent.
  *
@@ -661,6 +679,10 @@ async function loadRevocations(url, ttlSeconds, now) {
  * options.revocationUrl (with pinned agents): the server's GET /api/agents/revoked,
  * checked at most every options.revocationTtlSeconds (default 60) so a revoked
  * agent or key stops passing within that time even though you pinned it.
+ *
+ * options.expectedAuthority: your own host (or a list). A request signed for any
+ * other host is refused, so it can't be captured elsewhere and replayed at you.
+ * Always set it, especially if you build req.url from the Host header.
  *
  * options.checks: extra async checks ({ agent, request }) => ({ verdict: 'block'|'pass', reason })
  * that run after every built-in check passes. They can only refuse a request.
@@ -673,6 +695,12 @@ async function verifyAgentRequest(req, options = {}) {
     const parsed = parseAgentRequest(req, { now: options.now, maxAgeSeconds: maxAge });
     if (!parsed.ok) return { valid: false, error: parsed.error };
     const sig = parsed.value;
+    if (
+      options.expectedAuthority !== undefined &&
+      !authorityMatches(req.url, options.expectedAuthority)
+    ) {
+      return { valid: false, error: 'Request was signed for a different host' };
+    }
 
     const now = options.now || Date.now();
     let agent;
@@ -699,6 +727,20 @@ async function verifyAgentRequest(req, options = {}) {
             error: k.reason === 'retired' ? 'Agent key was rotated out' : 'Agent key is revoked',
             agent,
           };
+        }
+        const pinned = Array.isArray(agent.sealedFiles) ? agent.sealedFiles : [];
+        const gone = pinned.find((f) =>
+          (rev.files || []).some((x) => x && x.artifactId === f.artifactId)
+        );
+        if (gone)
+          return {
+            valid: false,
+            error: `Sealed file ${gone.artifactId} is revoked or expired`,
+            agent,
+          };
+        const current = (rev.seals || []).find((x) => x && x.agent === contentHash(agent.id));
+        if (current && current.seal !== contentHash(`${agent.id}:${agent.sealHash}`)) {
+          return { valid: false, error: 'Agent was resealed: update your pinned record', agent };
         }
       }
     } else if (options.apiUrl || process.env.SEALGATE_API_URL) {
@@ -732,7 +774,9 @@ async function verifyAgentRequest(req, options = {}) {
         agent,
       };
     }
-    const bad = files.find((f) => f.valid === false);
+    const bad = files.find(
+      (f) => f.valid === false || (f.expiresAt && Date.parse(f.expiresAt) <= now)
+    );
     if (bad)
       return { valid: false, error: `Sealed file ${bad.artifactId} is revoked or expired`, agent };
 
@@ -763,6 +807,7 @@ async function verifyAgentRequest(req, options = {}) {
 async function verifyWithServer(req, options = {}) {
   const apiUrl = options.apiUrl || process.env.SEALGATE_API_URL;
   if (!apiUrl) return { valid: false, error: 'apiUrl is required' };
+  if (!options.expectedAuthority) return { valid: false, error: 'expectedAuthority is required' };
   try {
     const res = await fetch(`${String(apiUrl).replace(/\/+$/, '')}/api/agents/verify`, {
       method: 'POST',
@@ -770,6 +815,7 @@ async function verifyWithServer(req, options = {}) {
       body: JSON.stringify({
         method: req.method,
         url: req.url,
+        expectedAuthority: options.expectedAuthority,
         headers: req.headers,
         body: req.body === undefined ? undefined : bodyBytes(req.body).toString('utf8'),
       }),

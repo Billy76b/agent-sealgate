@@ -146,11 +146,12 @@ export class AgentsController {
 
   /**
    * POST /api/agents/verify — check a signed request on behalf of another
-   * service. Body: { method, url, headers, body? } as the request was received.
+   * service. Body: { method, url, headers, body?, expectedAuthority } — the request as it
+   * was received, plus your own host(s).
    */
   async verify(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { method, url, headers, body } = req.body ?? {};
+      const { method, url, headers, body, expectedAuthority } = req.body ?? {};
       if (
         typeof method !== 'string' ||
         typeof url !== 'string' ||
@@ -166,7 +167,18 @@ export class AgentsController {
           ErrorCode.VALIDATION_ERROR
         );
       }
-      const result = await agentService.verifyRequest({ method, url, headers, body });
+      const hosts: unknown[] = ([] as unknown[]).concat(expectedAuthority ?? []);
+      if (!hosts.length || !hosts.every((h) => typeof h === 'string' && h)) {
+        throw new AppError(
+          400,
+          'expectedAuthority (your own host) is required',
+          ErrorCode.VALIDATION_ERROR
+        );
+      }
+      const result = await agentService.verifyRequest(
+        { method, url, headers, body },
+        { expectedAuthority: hosts as string[] }
+      );
       res.status(result.valid ? 200 : 401).json({ success: result.valid, data: result });
     } catch (err) {
       next(err);
