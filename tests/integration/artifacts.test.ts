@@ -353,14 +353,19 @@ describe('Artifacts: review, mint and public checks', () => {
     );
 
     it.each(Object.entries(FILES))(
-      'stays blocked when an earlier review of the %s file is minted afterwards',
+      'refuses to mint an earlier review of the %s file once it is blocked',
       async (_name, file) => {
         const user = await createTestUser();
         const first = await submit(user.apiKey, file);
         const second = await submit(user.apiKey, file);
         const mint = await mintReview(user.apiKey, first.body.data.reviewId);
         await adminRevoke(mint.body.data.artifact.id);
-        await mintReview(user.apiKey, second.body.data.reviewId);
+        const refused = await request(app)
+          .post('/api/mint')
+          .set('X-API-Key', user.apiKey)
+          .send({ reviewId: second.body.data.reviewId, path: 'notes.txt' })
+          .expect(422);
+        expect(refused.body.error.message).toMatch(/blocked/);
 
         const again = await submit(user.apiKey, file);
         expectBlockedByL5(again.body.data);
