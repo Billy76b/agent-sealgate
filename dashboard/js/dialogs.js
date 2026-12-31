@@ -112,7 +112,8 @@ export function ask({ title, body, action, danger, submit, cancel = 'Cancel' }) 
           'div',
           { class: 'actions' },
           go,
-          cancel && h('button', { type: 'button', class: 'plain', onclick: () => dialog.close() }, cancel)
+          cancel &&
+            h('button', { type: 'button', class: 'plain', onclick: () => dialog.close() }, cancel)
         )
       )
     );
@@ -143,7 +144,8 @@ export function revokeAgentDialog(agent, api) {
     action: 'Revoke this agent',
     danger: true,
     cancel: 'Keep it',
-    submit: () => api.revokeAgent(agent.id, { reason: reason.input.value, password: password.input.value }),
+    submit: () =>
+      api.revokeAgent(agent.id, { reason: reason.input.value, password: password.input.value }),
   });
 }
 
@@ -186,7 +188,12 @@ export async function swapKeyDialog(agent, api, makeKey = makeAgentKey) {
         null,
         'The agent keeps its ID, owner and seal. Your browser makes the new key, and the private half is shown to you once. It is never sent to the server.'
       ),
-      h('div', { class: 'field' }, h('label', { for: 'overlap' }, 'What happens to the old key'), overlap),
+      h(
+        'div',
+        { class: 'field' },
+        h('label', { for: 'overlap' }, 'What happens to the old key'),
+        overlap
+      ),
     ],
     action: 'Make the new key',
     submit: async () => ({
@@ -213,7 +220,12 @@ export async function swapKeyDialog(agent, api, makeKey = makeAgentKey) {
         { class: 'hint' },
         'Sites that keep a saved copy of this agent’s public key need the new one too.'
       ),
-      h('div', { class: 'check' }, saved, h('label', { for: 'saved' }, 'I’ve saved the private key')),
+      h(
+        'div',
+        { class: 'check' },
+        saved,
+        h('label', { for: 'saved' }, 'I’ve saved the private key')
+      ),
       password.row,
     ],
     action: 'Switch to the new key',
@@ -269,3 +281,44 @@ export const signOutEverywhereDialog = (api) =>
     action: 'Sign out everywhere',
     submit: () => api.signOutEverywhere(),
   });
+
+export async function addSiteDialog(api) {
+  const name = field('Site name', { type: 'text', maxlength: 100, autocomplete: 'off' });
+  const password = passwordField();
+  const made = await ask({
+    title: 'Add a site',
+    body: [
+      h('p', null, 'You get a key that lets the site’s gate report visits here.'),
+      name.row,
+      password.row,
+    ],
+    action: 'Add the site',
+    submit: () => api.addSite({ name: name.input.value, password: password.input.value }),
+  });
+  if (!made) return undefined;
+  await ask({
+    title: 'Your site key',
+    body: [
+      h('p', null, 'Save it now. The server keeps only a hash, so it can’t show it again.'),
+      secretBox('Site key (secret)', made.key),
+    ],
+    action: 'I’ve saved it',
+    cancel: null,
+    submit: async () => true,
+  });
+  return made;
+}
+
+export function removeSiteDialog(site, api) {
+  const password = passwordField();
+  return ask({
+    title: `Remove ${site.name}?`,
+    body: [h('p', null, 'Its key stops working and its history is deleted.'), password.row],
+    action: 'Remove the site',
+    danger: true,
+    submit: async () => {
+      await api.removeSite(site.id, { password: password.input.value });
+      return true;
+    },
+  });
+}

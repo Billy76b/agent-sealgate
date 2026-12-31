@@ -12,6 +12,10 @@
     "agent.d.ts",
     "signer.js",
     "signer.d.ts",
+    "gate.js",
+    "gate.d.ts",
+    "edge.mjs",
+    "edge.d.ts",
     "README.md"
   ],
   "scripts": {
@@ -46,6 +50,14 @@
     "./signer": {
       "types": "./signer.d.ts",
       "default": "./signer.js"
+    },
+    "./gate": {
+      "types": "./gate.d.ts",
+      "default": "./gate.js"
+    },
+    "./edge": {
+      "types": "./edge.d.ts",
+      "default": "./edge.mjs"
     },
     "./package.json": "./package.json"
   }

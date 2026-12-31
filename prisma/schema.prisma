@@ -32,6 +32,7 @@ model User {
   artifactIndex       ArtifactIndex[]
   agents              Agent[]
   dashboardSessions   DashboardSession[]
+  gateSites           GateSite[]
 
   @@index([email])
 }
@@ -330,4 +331,33 @@ model GateEvent {
   @@index([hour])
   @@index([lastAt])
   @@index([agentId, hour])
+}
+
+// A site running the gate package; its report key can only add visits
+model GateSite {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  keyHash   String   @unique
+  createdAt DateTime @default(now())
+
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  visits GateVisit[]
+
+  @@index([userId])
+}
+
+model GateVisit {
+  id      Int      @id @default(autoincrement())
+  siteId  String
+  at      DateTime @default(now())
+  outcome String
+  reason  String
+  method  String
+  path    String
+  agentId String?
+
+  site GateSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, id])
 }

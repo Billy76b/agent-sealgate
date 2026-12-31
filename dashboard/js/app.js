@@ -3,6 +3,8 @@ import { sealMark } from './seal.js';
 import * as v from './views.js';
 import {
   field,
+  addSiteDialog,
+  removeSiteDialog,
   replaceApiKeyDialog,
   revokeAgentDialog,
   revokeKeyDialog,
@@ -14,6 +16,7 @@ const PAGES = [
   ['overview', 'Overview'],
   ['agents', 'Agents'],
   ['gate', 'Gate'],
+  ['sites', 'Sites'],
   ['activity', 'Activity'],
   ['account', 'Account'],
 ];
@@ -78,7 +81,9 @@ export async function startDashboard({ root, api, banner }) {
                 render();
               } catch (err) {
                 error.textContent =
-                  err.status === 401 ? 'That email and password don’t match an account.' : err.message;
+                  err.status === 401
+                    ? 'That email and password don’t match an account.'
+                    : err.message;
                 go.disabled = false;
                 password.input.select();
               }
@@ -101,7 +106,9 @@ export async function startDashboard({ root, api, banner }) {
   const nav = h(
     'nav',
     { 'aria-label': 'Pages' },
-    PAGES.map(([p, text]) => h('a', { href: `#${p}`, 'data-page': p }, icon(p), h('span', null, text)))
+    PAGES.map(([p, text]) =>
+      h('a', { href: `#${p}`, 'data-page': p }, icon(p), h('span', null, text))
+    )
   );
 
   /** Run an API call; a 401 anywhere means the session is over. */
@@ -136,6 +143,8 @@ export async function startDashboard({ root, api, banner }) {
     swapKey: (a) => act(swapKeyDialog(a, guarded)),
     revokeAgent: (a) => act(revokeAgentDialog(a, guarded)),
     revokeKey: (a, k) => act(revokeKeyDialog(a, k, guarded)),
+    addSite: () => act(addSiteDialog(guarded)),
+    removeSite: (site) => act(removeSiteDialog(site, guarded)),
     replaceApiKey: () =>
       act(
         replaceApiKeyDialog(guarded).then((made) => {
@@ -154,7 +163,11 @@ export async function startDashboard({ root, api, banner }) {
 
   const load = {
     overview: async () => {
-      const [agents, gate, activity] = await Promise.all([api.agents(), api.gate({ range }), api.activity()]);
+      const [agents, gate, activity] = await Promise.all([
+        api.agents(),
+        api.gate({ range }),
+        api.activity(),
+      ]);
       return v.overview({ agents, gate, activity, range }, on);
     },
     agents: async () => v.agentsView({ agents: await api.agents() }),
@@ -175,6 +188,7 @@ export async function startDashboard({ root, api, banner }) {
         (moreActivity) => v.activityView({ activity }, { ...on, moreActivity })
       );
     },
+    sites: async () => v.sitesView(await api.sites(), on),
     account: async () => v.accountView({ account }, on),
   };
 
@@ -228,7 +242,12 @@ export async function startDashboard({ root, api, banner }) {
         h(
           'header',
           null,
-          h('div', { class: 'wrap' }, h('a', { class: 'brand', href: '#overview' }, 'Agent Sealgate'), nav)
+          h(
+            'div',
+            { class: 'wrap' },
+            h('a', { class: 'brand', href: '#overview' }, 'Agent Sealgate'),
+            nav
+          )
         ),
         main
       );
@@ -266,7 +285,12 @@ export async function startDashboard({ root, api, banner }) {
   addEventListener('hashchange', () => render({ moved: true }));
   document.addEventListener('visibilitychange', () => {
     // Coming back to the tab: show what is true now, unless a dialog is open
-    if (!document.hidden && account && Date.now() - updated > 60_000 && !document.querySelector('dialog'))
+    if (
+      !document.hidden &&
+      account &&
+      Date.now() - updated > 60_000 &&
+      !document.querySelector('dialog')
+    )
       render();
   });
 

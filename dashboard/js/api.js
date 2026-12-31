@@ -47,5 +47,8 @@ export const api = {
   rotateAgentKey: (agentId, body) => call('POST', `/agents/${id(agentId)}/keys`, body),
   revokeAgentKey: (agentId, keyid, body) =>
     call('POST', `/agents/${id(agentId)}/keys/${id(keyid)}/revoke`, body),
+  sites: () => call('GET', '/sites'),
+  addSite: (body) => call('POST', '/sites', body),
+  removeSite: (siteId, body) => call('DELETE', `/sites/${id(siteId)}`, body),
   replaceApiKey: (body) => call('POST', '/api-key', body),
 };

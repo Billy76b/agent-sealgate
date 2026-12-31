@@ -43,6 +43,10 @@ const { allowed, reason } = await authorizeAction(manifest, 'send_payment', {
 
 Anything not listed is refused.
 
+## Gate a site
+
+`agent-sealgate-verify/gate` (Node) and `agent-sealgate-verify/edge` (web standard APIs) check agent signatures in front of your routes. See [Gate your own site](../../README.md#gate-your-own-site).
+
 ## Other exports
 
 | Function | What it does |
