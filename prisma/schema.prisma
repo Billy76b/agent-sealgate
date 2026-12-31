@@ -228,6 +228,9 @@ model Agent {
   status        AgentStatus @default(ACTIVE)
   revokedAt     DateTime?
   revokedReason String?
+  // Domain the owner proved with a DNS record, and when it was last seen there
+  domain          String?
+  domainCheckedAt DateTime?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 

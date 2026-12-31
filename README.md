@@ -279,6 +279,23 @@ const privateKey2 = agent.loadPrivateKey({ file: '/run/secrets/deploy-bot.key' }
 
 To store a key the first time: on macOS, `security add-generic-password -s agent-sealgate -a deploy-bot -w '<private key>'`; on Linux, `secret-tool store --label='deploy-bot' service agent-sealgate account deploy-bot` and paste the key. Windows isn't supported yet; use a file there, or `{ env: 'NAME' }` to read an environment variable.
 
+### Verify the owner's domain
+
+`owner` is a name you type, and nothing checks it. To show who really answers for an agent, prove you control a domain:
+
+```bash
+# The first call fails and tells you which DNS TXT record to add
+curl -X POST https://your-sealgate.example/api/agents/agt_.../domain \
+  -H "X-API-Key: $SEALGATE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"domain":"example.com"}'
+```
+
+Add the record at `_agent-sealgate.example.com`, then send the same call again. The agent's record then carries `verifiedDomain`. A site that needs an accountable owner should check it, for example `req.agent.verifiedDomain === 'partner.com'`.
+
+- The server asks DNS again when its last check is over an hour old. A removed record drops the domain. If DNS can't be reached, the last result is shown for up to a day.
+- It proves control of the domain, not who the person is. Look-alike domains are possible, so compare the whole name.
+- `DELETE /api/agents/:id/domain` removes it.
+
 ### Separate signer
 
 A small program holds the key, reads the sealed files itself on every request and signs for the agent. An agent that is tricked into editing its instructions then can't hide it.
@@ -425,6 +442,7 @@ After updating from a version without the dashboard, run `npm run db:setup` once
 | `GET /api/agents/:id` | none | An agent's public record: owner, key, seal, status, sealed files |
 | `GET /api/agents/:id/directory` | none | The agent's key directory (JWKS), for Web Bot Auth |
 | `PUT /api/agents/:id/seal` | API key + agent key proof | Change the files an agent is sealed to |
+| `POST`, `DELETE /api/agents/:id/domain` | API key (owner) | Show or remove a domain proved by DNS |
 | `POST /api/agents/:id/revoke` | API key (owner) or admin secret | Revoke an agent for good |
 | `POST /api/agents/:id/keys` | API key + new key's proof | Rotate an agent's key, with an overlap for the old one |
 | `POST /api/agents/:id/keys/:keyid/revoke` | API key (owner) or admin secret | Revoke one old agent key |

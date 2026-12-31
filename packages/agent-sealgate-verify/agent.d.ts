@@ -36,6 +36,8 @@ export interface AgentRecord {
   id: string;
   name: string;
   owner: string;
+  /** A domain the owner proved by DNS; only as fresh as the record you hold */
+  verifiedDomain?: string | null;
   publicKey: string;
   keyid: string;
   sealHash: string;

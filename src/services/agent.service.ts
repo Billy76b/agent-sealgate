@@ -20,6 +20,15 @@ import {
   rotationMessage,
   verifyEd25519,
 } from '../utils/agentSignature';
+import {
+  checkDomain,
+  DOMAIN_RECHECK_MS,
+  DOMAIN_STALE_MS,
+  domainRecord,
+  LookupTxt,
+  lookupTxt,
+  parseDomain,
+} from '../utils/ownerDomain';
 
 export const MAX_SEALED_FILES = 50;
 /** How long an old key keeps working after a rotation, unless asked otherwise */
@@ -48,7 +57,10 @@ export interface AgentKeyView {
 export interface AgentView {
   id: string;
   name: string;
+  /** A name typed by the account holder; nothing checks it */
   owner: string;
+  /** A domain the account holder proved they control with a DNS record, or null */
+  verifiedDomain: string | null;
   publicKey: string;
   keyid: string;
   sealHash: string;
@@ -120,6 +132,12 @@ function toView(agent: AgentRow, now = new Date()): AgentView {
     id: agent.id,
     name: agent.name,
     owner: agent.owner,
+    verifiedDomain:
+      agent.domain &&
+      agent.domainCheckedAt &&
+      now.getTime() - agent.domainCheckedAt.getTime() < DOMAIN_STALE_MS
+        ? agent.domain
+        : null,
     publicKey: agent.publicKey,
     keyid: agent.keyThumbprint,
     sealHash: agent.sealHash,
@@ -232,7 +250,65 @@ async function resolveSeal(userId: string, artifactIds: unknown) {
 }
 
 export class AgentService {
-  constructor(private nonces: NonceStore = defaultNonceStore) {}
+  constructor(
+    private nonces: NonceStore = defaultNonceStore,
+    private lookup: LookupTxt = lookupTxt
+  ) {}
+
+  /** Ask DNS again when the last check is old; drop a domain whose record is gone. */
+  private async refreshDomain(agent: AgentRow, now = new Date()): Promise<AgentRow> {
+    if (!agent.domain) return agent;
+    const age = now.getTime() - (agent.domainCheckedAt?.getTime() ?? 0);
+    if (age < DOMAIN_RECHECK_MS) return agent;
+    const found = await checkDomain(this.lookup, agent.userId, agent.domain);
+    if (found === 'unknown') return agent;
+    const data =
+      found === 'published' ? { domainCheckedAt: now } : { domain: null, domainCheckedAt: null };
+    await controlPrisma.agent.update({ where: { id: agent.id }, data });
+    return { ...agent, ...data };
+  }
+
+  /** Show a domain on an agent, once its DNS record names the owner's account. */
+  async verifyDomain(userId: string, agentId: string, input: { domain?: unknown }) {
+    const agent = await controlPrisma.agent.findUnique({ where: { id: agentId } });
+    if (!agent || agent.userId !== userId) {
+      throw new AppError(404, 'Agent not found', ErrorCode.NOT_FOUND);
+    }
+    const domain = parseDomain(input.domain);
+    if (!domain) {
+      throw new AppError(
+        400,
+        'domain must be a domain name such as example.com',
+        ErrorCode.VALIDATION_ERROR
+      );
+    }
+    if ((await checkDomain(this.lookup, userId, domain)) !== 'published') {
+      const { name, value } = domainRecord(userId, domain);
+      throw new AppError(
+        409,
+        `No matching DNS record yet. Add a TXT record named ${name} with the value ${value}, wait a few minutes and send this again.`,
+        ErrorCode.CONFLICT
+      );
+    }
+    await controlPrisma.agent.update({
+      where: { id: agentId },
+      data: { domain, domainCheckedAt: new Date() },
+    });
+    return toView((await loadAgent({ id: agentId })) as AgentRow);
+  }
+
+  /** Stop showing a domain on an agent. */
+  async removeDomain(userId: string, agentId: string) {
+    const agent = await controlPrisma.agent.findUnique({ where: { id: agentId } });
+    if (!agent || agent.userId !== userId) {
+      throw new AppError(404, 'Agent not found', ErrorCode.NOT_FOUND);
+    }
+    await controlPrisma.agent.update({
+      where: { id: agentId },
+      data: { domain: null, domainCheckedAt: null },
+    });
+    return toView((await loadAgent({ id: agentId })) as AgentRow);
+  }
 
   /** Register an agent: its own key, a named owner and the sealed files it runs. */
   async register(
@@ -477,7 +553,7 @@ export class AgentService {
 
   async get(agentId: string): Promise<AgentView | null> {
     const agent = await loadAgent({ id: agentId });
-    return agent ? toView(agent) : null;
+    return agent ? toView(await this.refreshDomain(agent)) : null;
   }
 
   async list(userId: string): Promise<AgentView[]> {
@@ -486,7 +562,7 @@ export class AgentService {
       orderBy: { createdAt: 'desc' },
       include: AGENT_INCLUDE,
     });
-    return rows.map((r) => toView(r));
+    return Promise.all(rows.map(async (r) => toView(await this.refreshDomain(r))));
   }
 
   /** The agent's key directory (a JWKS), or null when it is unknown or revoked. */
@@ -567,7 +643,8 @@ export class AgentService {
     );
     if (!fresh) return { valid: false, error: 'Nonce was already used (replay)' };
 
-    return { valid: true, agent: view };
+    // Only a request that passed everything else is worth a DNS lookup
+    return { valid: true, agent: toView(await this.refreshDomain(agent, now), now) };
   }
 }
 

@@ -24,6 +24,13 @@ router.get(
   ipRateLimit('public'),
   agentsController.directory.bind(agentsController)
 );
+router.post(
+  '/:id/domain',
+  ipRateLimit('public'),
+  authenticate,
+  agentsController.verifyDomain.bind(agentsController)
+);
+router.delete('/:id/domain', authenticate, agentsController.removeDomain.bind(agentsController));
 router.put('/:id/seal', authenticate, agentsController.reseal.bind(agentsController));
 router.post('/:id/revoke', authenticateUnlessAdmin, agentsController.revoke.bind(agentsController));
 router.post('/:id/keys', authenticate, agentsController.rotateKey.bind(agentsController));
