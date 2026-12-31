@@ -69,7 +69,8 @@ const gate = (over = {}) => ({
   keptDays: 30,
   from: iso(-7 * 24 * HOUR),
   totals: { passed: 5, refused: 7 },
-  hours: [{ hour: iso(-2 * HOUR), passed: 5, refused: 7 }],
+  // The current hour, so it is in the chart's last column whatever time the test runs
+  hours: [{ hour: iso(), passed: 5, refused: 7 }],
   reasons: [
     { passed: false, reason: 'unverified', count: 7 },
     { passed: true, reason: 'agent-signature', count: 5 },
