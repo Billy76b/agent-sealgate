@@ -20,6 +20,7 @@ import studioRoutes from './routes/studio.routes';
 import reviewsRoutes from './routes/reviews.routes';
 import agentsRoutes from './routes/agents.routes';
 import keysRoutes from './routes/keys.routes';
+import sitesRoutes from './routes/sites.routes';
 import dashboardRoutes, { dashboardPages, isDashboardPath } from './routes/dashboard.routes';
 import { botGate } from './middleware/botGate';
 import { parseTrustProxy, proxyGuard } from './config/deploymentCheck';
@@ -96,6 +97,7 @@ const SCRIPT_PATHS = [
   '/api/studio/badge',
   '/api/studio/revoked',
   '/api/studio/revoke',
+  '/api/sites/report',
 ];
 app.use(
   botGate({
@@ -123,6 +125,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/generate', generateRoutes);
 app.use('/api/usage', usageRoutes);
 app.use('/api/review', reviewRoutes);
+app.use('/api/sites', sitesRoutes);
 app.use('/api/mint', mintRoutes);
 app.use('/api/docs', docsRoutes);
 app.use('/api/verify', verifyRoutes);

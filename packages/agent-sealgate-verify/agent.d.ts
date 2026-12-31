@@ -110,6 +110,8 @@ export interface VerifyAgentOptions {
   expectedAuthority?: string | string[];
   /** Only let in agents whose owner proved one of these domains (exact match) */
   allowedDomains?: string[];
+  /** Reuse an agent's record from the server for this long (default 0: always ask) */
+  cacheSeconds?: number;
   /** Extra checks that may refuse a request after the built-in checks pass */
   checks?: AgentCheck[];
   /** The Agent Sealgate server you trust */

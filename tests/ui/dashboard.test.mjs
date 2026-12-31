@@ -136,6 +136,9 @@ function fakeApi(over = {}) {
     agents: async () => [agent()],
     gate: async () => gate(),
     activity: async () => activity(),
+    sites: async () => ({ sites: [], visits: [] }),
+    addSite: async () => ({ id: 's1', name: 'Shop', key: 'sgsite_secret' }),
+    removeSite: async () => null,
     revokeAgent: async () => ({}),
     rotateAgentKey: async () => ({}),
     revokeAgentKey: async () => ({}),
@@ -495,4 +498,31 @@ test('the chart reads out by keyboard and has a table', async () => {
   svg.dispatchEvent(new dom.window.Event('blur'));
   assert.equal($('.tip').hidden, true);
   assert.equal($$('.gate-chart tbody tr').length, 1);
+});
+
+test('sites: hostile visit text stays text, and adding one asks for the password', async () => {
+  await open('sites', {
+    sites: async () => ({
+      sites: [{ id: 's1', name: EVIL, createdAt: iso() }],
+      visits: [
+        {
+          siteId: 's1',
+          at: iso(),
+          outcome: 'WOULD_REFUSE',
+          reason: EVIL,
+          method: 'GET',
+          path: EVIL,
+          agentName: EVIL,
+          agentDomain: null,
+        },
+      ],
+    }),
+  });
+  assert.ok(text().includes(EVIL));
+  assert.ok(text().includes('Would be refused'));
+  assert.equal($$('#app img, #app script').length, 0);
+  assert.equal(globalThis.hacked, undefined);
+  button('Add a site').click();
+  await tick();
+  assert.ok($('dialog input[type="password"]'));
 });

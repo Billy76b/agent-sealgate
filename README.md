@@ -416,11 +416,51 @@ The known bots are in `config/bots/known-bots.json`: Google's crawlers, Bingbot,
 
 **What it doesn't catch.** A scraper that sends a normal browser User-Agent passes the gate. Catching those needs behavioural detection, which is what the plug-in point is for.
 
+## Gate your own site
+
+The verify library has a gate you put in front of your routes. It is separate from the server's own [bot gate](#bot-gate).
+
+```js
+// Node and Express
+const { createGate } = require('agent-sealgate-verify/gate');
+const gate = createGate({
+  origin: 'https://shop.example',
+  apiUrl: 'https://your-sealgate.example',
+  report: { key: process.env.SEALGATE_SITE_KEY }, // optional: the dashboard's Sites page
+});
+app.use('/api', gate.express());
+```
+
+```js
+// Edge code (Vercel, Cloudflare and others)
+import { createEdgeGate } from 'agent-sealgate-verify/edge';
+const gate = createEdgeGate({ origin: 'https://shop.example', apiUrl: 'https://your-sealgate.example' });
+
+const decision = await gate.check(request);
+context.waitUntil(decision.pending);
+if (!decision.allow) return new Response(decision.reason, { status: 403 });
+```
+
+| Option | Meaning |
+| --- | --- |
+| `mode` | `watch` (default) lets everything through and records what it would refuse. `enforce` refuses |
+| `requireAgent` | Also refuse requests with no agent signature. Use it only on routes meant for agents |
+| `allowedDomains` | Signed agents must have proved one of these domains. Unsigned requests still pass without `requireAgent` |
+| `cacheSeconds` | How long an agent's record is reused (default 60). A revoked agent can get through for that long |
+
+- It judges agents that sign. It does **not** recognise unsigned bots.
+- Start in `watch`, read what it would refuse, then switch to `enforce`.
+- Replays are caught per instance unless you pass a shared `nonceStore`.
+- For signed requests with a body, the Express gate needs the raw bytes in `req.rawBody`.
+- Reports cover signed requests and refusals only, without query strings. They go to the server's rate limit per IP address, so a busy edge site may lose some.
+- The library is not published to npm: install it from your clone.
+
 ## Dashboard
 
 Open `/dashboard` on your server and sign in with your Agent Sealgate email and password. It works on a phone, needs no build step and loads nothing from other sites.
 
 - **Overview:** which agents are in good standing, which are being refused or are about to be, and what the gate did lately.
+- **Sites:** add a site to get its report key, and see which agents its gate let in or refused.
 - **Agents:** each agent's seal, sealed files, keys and when it last passed. You can give an agent a new key, stop an old key or revoke the agent. A new key is made in your browser; its private half is shown once and never sent.
 - **Gate:** what was let through or refused, and why.
 - **Activity:** your account's audit entries, plus failed sign-ins on your email.

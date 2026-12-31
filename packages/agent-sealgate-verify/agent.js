@@ -561,9 +561,16 @@ function isLoopback(hostname) {
   return ['localhost', '127.0.0.1', '::1', '[::1]'].includes(hostname);
 }
 
+const MAX_CACHED_AGENTS = 1000;
+const recordCache = new Map();
+
 async function getJson(url, accept) {
   const res = await fetch(url, { redirect: 'manual', headers: { accept } });
-  if (res.status !== 200) throw new Error(`GET ${url} returned HTTP ${res.status}`);
+  if (res.status !== 200) {
+    const err = new Error(`GET ${url} returned HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
   return res.json();
 }
 
@@ -571,7 +578,7 @@ async function getJson(url, accept) {
  * Look up an agent through its Signature-Agent URL on a trusted Agent Sealgate
  * server: fetch the key directory (JWKS), then the agent's public record.
  */
-async function resolveFromServer(parsed, apiUrl) {
+async function resolveFromServer(parsed, apiUrl, cacheSeconds = 0) {
   const base = String(apiUrl).replace(/\/+$/, '');
   let dir;
   try {
@@ -589,16 +596,48 @@ async function resolveFromServer(parsed, apiUrl) {
     );
   }
   const agentId = m[1];
+  const cacheKey = `${base}|${agentId}`;
+  const held = recordCache.get(cacheKey);
+  const age = held ? Date.now() - held.at : Infinity;
+  if (age < cacheSeconds * 1000) {
+    if (held.error) throw new Error(held.error);
+    // A key we haven't seen may be a fresh rotation: ask again, a few seconds apart
+    const known = agentKeys(held.agent).some((k) => keyidOf(k.publicKey) === parsed.keyid);
+    if (known || age < 5000) return held.agent;
+  }
+  try {
+    const agent = await fetchRecord(dir, base, agentId, parsed.keyid);
+    remember(cacheKey, { agent }, cacheSeconds);
+    return agent;
+  } catch (err) {
+    // Remember "no such agent" too, so junk requests don't each reach the server
+    if (err.status === 404) remember(cacheKey, { error: err.message }, cacheSeconds);
+    throw err;
+  }
+}
+
+function keyidOf(publicKey) {
+  try {
+    return jwkThumbprint(publicKey);
+  } catch {
+    return null;
+  }
+}
+
+function remember(key, entry, cacheSeconds) {
+  if (!cacheSeconds) return;
+  if (recordCache.size >= MAX_CACHED_AGENTS) recordCache.delete(recordCache.keys().next().value);
+  recordCache.set(key, { ...entry, at: Date.now() });
+}
+
+async function fetchRecord(dir, base, agentId, keyid) {
   const jwks = await getJson(dir.href, DIRECTORY_MEDIA_TYPE);
-  const jwk = Array.isArray(jwks && jwks.keys)
-    ? jwks.keys.find((k) => k && k.kid === parsed.keyid)
-    : null;
+  const jwk = Array.isArray(jwks && jwks.keys) ? jwks.keys.find((k) => k && k.kid === keyid) : null;
   if (!jwk || jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || typeof jwk.x !== 'string') {
     throw new Error('Key not found in the agent directory (unknown or revoked agent)');
   }
   const publicKey = Buffer.from(jwk.x, 'base64url').toString('base64');
-  if (jwkThumbprint(publicKey) !== parsed.keyid)
-    throw new Error('Directory key does not match keyid');
+  if (jwkThumbprint(publicKey) !== keyid) throw new Error('Directory key does not match keyid');
   const record = await getJson(`${base}/api/agents/${agentId}`, 'application/json');
   const agent = record && record.data;
   const listed = agent && agentKeys(agent).find((k) => k.publicKey === publicKey);
@@ -770,7 +809,11 @@ async function checkAgentRequest(req, options) {
         }
       }
     } else if (options.apiUrl || process.env.SEALGATE_API_URL) {
-      agent = await resolveFromServer(sig, options.apiUrl || process.env.SEALGATE_API_URL);
+      agent = await resolveFromServer(
+        sig,
+        options.apiUrl || process.env.SEALGATE_API_URL,
+        options.cacheSeconds
+      );
     } else {
       return {
         valid: false,

@@ -5,6 +5,7 @@ import { authService } from '../services/auth.service';
 import { dashboardService, isOperator } from '../services/dashboard.service';
 import { dashboardSessions } from '../services/dashboardSession.service';
 import { jwtService } from '../services/jwt.service';
+import { siteService } from '../services/site.service';
 import { userService } from '../services/user.service';
 import { DashboardRequest } from '../middleware/dashboardGuard';
 import { dashboardAuditQuery, dashboardGateQuery, loginSchema } from '../utils/validators';
@@ -81,6 +82,23 @@ export const dashboardController = {
   activity: handle(async (req, res) => {
     const { after } = dashboardAuditQuery.parse(req.query);
     res.json({ success: true, data: await dashboardService.activity(req.user!, after) });
+  }),
+
+  /** GET /sites — sites running the gate, and what they saw */
+  sites: handle(async (req, res) => {
+    res.json({ success: true, data: await siteService.list(req.user!.id) });
+  }),
+
+  /** POST /sites — a new report key, shown once (password again) */
+  addSite: handle(async (req, res) => {
+    const site = await siteService.create(req.user!.id, req.body?.name);
+    res.status(201).json({ success: true, data: site });
+  }),
+
+  /** DELETE /sites/:id — the site, its key and its history (password again) */
+  removeSite: handle(async (req, res) => {
+    await siteService.remove(req.user!.id, req.params.id);
+    res.json({ success: true });
   }),
 
   /** POST /agents/:id/revoke — for good (password again) */

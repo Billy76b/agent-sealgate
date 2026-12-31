@@ -20,7 +20,10 @@ const health = (agent) => {
 };
 
 const seal = (agent, size) =>
-  sealMark(agent.sealHash, { size, broken: agent.health === 'revoked' || agent.health === 'refused' });
+  sealMark(agent.sealHash, {
+    size,
+    broken: agent.health === 'revoked' || agent.health === 'refused',
+  });
 
 // ── Overview ────────────────────────────────────────────────────────────────
 
@@ -104,7 +107,11 @@ const choice = (label, options, value, pick) =>
     options.map(([v, text]) =>
       h(
         'button',
-        { type: 'button', 'aria-pressed': String(v === value), onclick: () => v !== value && pick(v) },
+        {
+          type: 'button',
+          'aria-pressed': String(v === value),
+          onclick: () => v !== value && pick(v),
+        },
         text
       )
     )
@@ -129,9 +136,13 @@ function gateNotes(gate) {
       'The gate is in monitor mode: it lets everything in and only marks what it would refuse. Set BOT_GATE_MODE=strict to refuse them.'
     );
   if (gate.mode === 'off')
-    notes.push('The gate is off, so nothing is being checked. Set BOT_GATE_MODE=strict to turn it on.');
+    notes.push(
+      'The gate is off, so nothing is being checked. Set BOT_GATE_MODE=strict to turn it on.'
+    );
   if (gate.keptDays === 0)
-    notes.push('Gate decisions aren’t being kept. Set GATE_LOG_DAYS to a number of days to keep them.');
+    notes.push(
+      'Gate decisions aren’t being kept. Set GATE_LOG_DAYS to a number of days to keep them.'
+    );
   if (gate.server?.replayStore === 'memory')
     notes.push(
       'Used request codes are remembered in memory only. If this server runs as several copies, as on Vercel, set REDIS_URL so a copied request can’t be used twice.'
@@ -198,7 +209,10 @@ function reasonBars(gate) {
         h(
           'span',
           { class: 'bar-track' },
-          h('i', { class: r.passed ? 'passed' : 'refused', style: { width: `${(100 * r.count) / most}%` } })
+          h('i', {
+            class: r.passed ? 'passed' : 'refused',
+            style: { width: `${(100 * r.count) / most}%` },
+          })
         ),
         h('span', { class: 'bar-value' }, fmt.number(r.count))
       )
@@ -229,7 +243,10 @@ function gateEntry(e) {
     ],
     ['Why', e.detail],
     ['Asked for', `${e.method} ${e.path}`.trim()],
-    ['Checked by', e.source === 'VERIFY' ? 'This server, asked by the site above' : 'This server’s own gate'],
+    [
+      'Checked by',
+      e.source === 'VERIFY' ? 'This server, asked by the site above' : 'This server’s own gate',
+    ],
     ['Address', e.ipAddress],
     ['Says it is', e.userAgent],
     ['Agent ID', e.agentId],
@@ -267,7 +284,9 @@ function gateEntry(e) {
       h(
         'dl',
         { class: 'facts' },
-        facts.filter(([, v]) => v).map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))
+        facts
+          .filter(([, v]) => v)
+          .map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))
       )
     )
   );
@@ -294,7 +313,8 @@ export function gateView({ gate, range, outcome, account }, on) {
         ),
       gateSummary(gate, range)
     ),
-    gate.reasons.length > 0 && h('section', { class: 'wrap' }, h('h2', null, 'Why'), reasonBars(gate)),
+    gate.reasons.length > 0 &&
+      h('section', { class: 'wrap' }, h('h2', null, 'Why'), reasonBars(gate)),
     (gate.entries.length > 0 || outcome) &&
       h(
         'section',
@@ -322,7 +342,8 @@ export function gateView({ gate, range, outcome, account }, on) {
         gate.entries.length
           ? h('ul', { class: 'entries' }, gate.entries.map(gateEntry))
           : h('p', { class: 'empty' }, `None ${outcome} in this time.`),
-        gate.more && h('button', { type: 'button', class: 'plain more', onclick: on.moreGate }, 'Show more')
+        gate.more &&
+          h('button', { type: 'button', class: 'plain more', onclick: on.moreGate }, 'Show more')
       ),
   ];
 }
@@ -346,7 +367,13 @@ export function agentsView({ agents }) {
                 'a',
                 { href: agentHref(a.id), class: `is-${a.health}` },
                 seal(a, 64),
-                h('span', { class: 'agent-main' }, h('b', null, a.name), h('span', null, a.owner), health(a)),
+                h(
+                  'span',
+                  { class: 'agent-main' },
+                  h('b', null, a.name),
+                  h('span', null, a.owner),
+                  health(a)
+                ),
                 h(
                   'span',
                   { class: 'agent-side' },
@@ -424,7 +451,10 @@ export function agentView({ agent }, on) {
         { class: 'facts wide' },
         [
           ['Last passed here', agent.lastPassedAt ? when(agent.lastPassedAt) : 'Not seen yet'],
-          ['Last refused here', agent.lastRefusedAt ? when(agent.lastRefusedAt) : 'Never in the log'],
+          [
+            'Last refused here',
+            agent.lastRefusedAt ? when(agent.lastRefusedAt) : 'Never in the log',
+          ],
           ['Registered', when(agent.createdAt, fmt.date(agent.createdAt))],
           ['Agent ID', h('code', null, agent.id)],
           ['Seal', h('code', null, agent.sealHash)],
@@ -487,7 +517,9 @@ export function agentView({ agent }, on) {
             h(
               'span',
               { class: 'row-side' },
-              k.status === 'retiring' ? ['Stops ', when(k.retiresAt)] : ['Added ', fmt.date(k.createdAt)]
+              k.status === 'retiring'
+                ? ['Stops ', when(k.retiresAt)]
+                : ['Added ', fmt.date(k.createdAt)]
             ),
             live &&
               k.status === 'retiring' &&
@@ -518,7 +550,11 @@ export function agentView({ agent }, on) {
         h(
           'div',
           null,
-          h('p', null, 'Revoke it if it’s no longer yours or no longer safe. This can’t be undone.'),
+          h(
+            'p',
+            null,
+            'Revoke it if it’s no longer yours or no longer safe. This can’t be undone.'
+          ),
           h(
             'button',
             { type: 'button', class: 'danger-plain', onclick: () => on.revokeAgent(agent) },
@@ -592,7 +628,9 @@ function activityList(entries) {
           h(
             'dl',
             { class: 'facts' },
-            facts.filter(([, v]) => v).map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))
+            facts
+              .filter(([, v]) => v)
+              .map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))
           )
         )
       );
@@ -614,6 +652,75 @@ export function activityView({ activity }, on) {
     activity.more &&
       h('button', { type: 'button', class: 'plain more', onclick: on.moreActivity }, 'Show more')
   );
+}
+
+// ── Sites ───────────────────────────────────────────────────────────────────
+
+const VISIT = {
+  PASSED: ['good', 'Let in'],
+  REFUSED: ['refused', 'Refused'],
+  WOULD_REFUSE: ['soon', 'Would be refused'],
+};
+
+export function sitesView({ sites, visits }, on) {
+  const name = (id) => sites.find((s) => s.id === id)?.name;
+  return [
+    h(
+      'section',
+      { class: 'wrap' },
+      h('h1', null, 'Sites'),
+      h(
+        'p',
+        { class: 'hint' },
+        'Sites that run the gate package and report here. Each site says what it saw; visits by people are not sent.'
+      ),
+      sites.length
+        ? h(
+            'ul',
+            null,
+            sites.map((s) =>
+              h(
+                'li',
+                null,
+                h('b', null, s.name),
+                ' ',
+                h(
+                  'button',
+                  { type: 'button', class: 'link', onclick: () => on.removeSite(s) },
+                  'Remove'
+                )
+              )
+            )
+          )
+        : h('p', null, 'No sites yet.'),
+      h('button', { type: 'button', class: 'primary', onclick: on.addSite }, 'Add a site')
+    ),
+    sites.length > 0 &&
+      h(
+        'section',
+        { class: 'wrap' },
+        h('h2', null, 'Latest agent visits'),
+        visits.length
+          ? h(
+              'ul',
+              null,
+              visits.map((v) => {
+                const [mark, word] = VISIT[v.outcome] ?? VISIT.REFUSED;
+                const who = v.agentName
+                  ? `${v.agentName}${v.agentDomain ? ` (${v.agentDomain})` : ''}`
+                  : 'Unidentified';
+                return h(
+                  'li',
+                  null,
+                  h('span', { class: `health is-${mark}` }, icon(mark), word),
+                  ` ${who} · ${v.method} ${v.path} · ${name(v.siteId)} · ${v.reason} · `,
+                  when(v.at)
+                );
+              })
+            )
+          : h('p', null, 'Nothing reported yet.')
+      ),
+  ];
 }
 
 // ── Account ─────────────────────────────────────────────────────────────────
@@ -640,7 +747,9 @@ export function accountView({ account }, on) {
           ],
           [
             'This sign-in ends',
-            account.expiresAt ? `${fmt.time(account.expiresAt)}, or after an hour without use` : null,
+            account.expiresAt
+              ? `${fmt.time(account.expiresAt)}, or after an hour without use`
+              : null,
           ],
         ]
           .filter(([, v]) => v)
@@ -668,9 +777,17 @@ export function accountView({ account }, on) {
         'div',
         null,
         h('p', null, 'Lost a phone, or signed in on a shared computer?'),
-        h('button', { type: 'button', class: 'plain', onclick: on.signOutEverywhere }, 'Sign out everywhere')
+        h(
+          'button',
+          { type: 'button', class: 'plain', onclick: on.signOutEverywhere },
+          'Sign out everywhere'
+        )
       ),
-      h('div', null, h('button', { type: 'button', class: 'primary', onclick: on.signOut }, 'Sign out'))
+      h(
+        'div',
+        null,
+        h('button', { type: 'button', class: 'primary', onclick: on.signOut }, 'Sign out')
+      )
     ),
   ];
 }
