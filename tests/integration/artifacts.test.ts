@@ -309,6 +309,79 @@ describe('Artifacts: review, mint and public checks', () => {
         .expect(200);
       expect(again.body.data.status).toBe('FAILED');
     });
+
+    const FILES = {
+      JSON: { type: 'SLASH_COMMAND', platform: 'CLAUDE_CODE', code: CLEAN },
+      'plain text': {
+        type: 'INSTRUCTIONS',
+        platform: 'ANY',
+        format: 'TEXT',
+        code: 'Run the test suite before every commit.\n',
+      },
+    };
+
+    // Only the provenance check (L5) raises this finding
+    const expectBlockedByL5 = (data: { status: string; findings: { category: string }[] }) => {
+      expect(data.status).toBe('FAILED');
+      expect(data.findings.map((f) => f.category)).toContain('KNOWN_BAD_FINGERPRINT');
+    };
+    const submit = (apiKey: string, file: object) =>
+      request(app).post('/api/review').set('X-API-Key', apiKey).send(file).expect(200);
+    const mintReview = (apiKey: string, reviewId: string) =>
+      request(app)
+        .post('/api/mint')
+        .set('X-API-Key', apiKey)
+        .send({ reviewId, path: 'notes.txt' })
+        .expect(200);
+    const adminRevoke = (artifactId: string) =>
+      request(app)
+        .post(`/api/studio/revoke/${artifactId}`)
+        .set('X-Admin-Secret', ADMIN)
+        .expect(200);
+
+    it.each(Object.entries(FILES))(
+      'blocks the original %s file after an admin revoke',
+      async (_name, file) => {
+        const user = await createTestUser();
+        const review = await submit(user.apiKey, file);
+        const mint = await mintReview(user.apiKey, review.body.data.reviewId);
+        await adminRevoke(mint.body.data.artifact.id);
+
+        const again = await submit(user.apiKey, file);
+        expectBlockedByL5(again.body.data);
+      }
+    );
+
+    it.each(Object.entries(FILES))(
+      'refuses to mint an earlier review of the %s file once it is blocked',
+      async (_name, file) => {
+        const user = await createTestUser();
+        const first = await submit(user.apiKey, file);
+        const second = await submit(user.apiKey, file);
+        const mint = await mintReview(user.apiKey, first.body.data.reviewId);
+        await adminRevoke(mint.body.data.artifact.id);
+        const refused = await request(app)
+          .post('/api/mint')
+          .set('X-API-Key', user.apiKey)
+          .send({ reviewId: second.body.data.reviewId, path: 'notes.txt' })
+          .expect(422);
+        expect(refused.body.error.message).toMatch(/blocked/);
+
+        const again = await submit(user.apiKey, file);
+        expectBlockedByL5(again.body.data);
+      }
+    );
+
+    it('blocks the original JSON file when the review record is gone', async () => {
+      const user = await createTestUser();
+      const review = await submit(user.apiKey, FILES.JSON);
+      const mint = await mintReview(user.apiKey, review.body.data.reviewId);
+      await getTestTenantDb().reviewRecord.delete({ where: { id: review.body.data.reviewId } });
+      await adminRevoke(mint.body.data.artifact.id);
+
+      const again = await submit(user.apiKey, FILES.JSON);
+      expectBlockedByL5(again.body.data);
+    });
   });
 
   describe('agent-sealgate-verify against this local server', () => {

@@ -140,7 +140,7 @@ if (require.main === module) {
     createSigner({ ...loadConfig(file), token: process.env.SEALGATE_SIGNER_TOKEN }).listen(
       port,
       host,
-      () => console.log(`Signer listening on http://${host}:${port}`)
+      () => process.stdout.write(`Signer listening on http://${host}:${port}\n`)
     );
   } catch (err) {
     console.error(err.message);
