@@ -42,6 +42,7 @@ export class FingerprintService {
    * Stores a new fingerprint.
    * Called at mint time to record known-good artifacts.
    * Called by admin tooling to flag known-bad artifacts.
+   * KNOWN_BAD is permanent: storing KNOWN_GOOD never replaces it.
    */
   async store(
     db: TenantPrismaClient,
@@ -54,7 +55,9 @@ export class FingerprintService {
   ): Promise<void> {
     await db.artifactFingerprint.upsert({
       where: { sha256: data.sha256 },
-      update: { verdict: data.verdict },
+      // An existing row is left alone for KNOWN_GOOD: there are only two
+      // verdicts, so this keeps KNOWN_BAD in one atomic statement
+      update: data.verdict === 'KNOWN_BAD' ? { verdict: data.verdict } : {},
       create: {
         sha256: data.sha256,
         verdict: data.verdict,
