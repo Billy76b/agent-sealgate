@@ -60,8 +60,9 @@ router.get(
 /**
  * POST /api/studio/revoke/:artifactId
  *
- * Admin-only revocation. Requires X-Admin-Secret header.
- * Marks artifact fingerprint as KNOWN_BAD — blocks all future identical submissions.
+ * Revoke a sealed file, as its owner (X-API-Key) or the admin (X-Admin-Secret).
+ * Only an admin revoke also marks the content KNOWN_BAD, both as sealed and as
+ * submitted, which blocks identical submissions.
  */
 router.post(
   '/revoke/:artifactId',

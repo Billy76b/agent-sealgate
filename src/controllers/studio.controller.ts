@@ -35,6 +35,17 @@ const studioGenerateSchema = z.object({
   label: z.string().max(200).optional(),
 });
 
+/** A minted file without what minting added, for when its review record is gone. */
+function withoutProvenance(code: string): string {
+  try {
+    const parsed = JSON.parse(code);
+    delete parsed._provenance;
+    return JSON.stringify(parsed);
+  } catch {
+    return code.replace(/\n\n<!-- sealgate:provenance [^\n]*-->\s*$/, '');
+  }
+}
+
 export class StudioController {
   /**
    * POST /api/studio/generate
@@ -335,11 +346,9 @@ export class StudioController {
   /**
    * POST /api/studio/revoke/:artifactId
    *
-   * Marks an artifact's SHA-256 fingerprint as KNOWN_BAD.
-   * All future scans of identical artifacts will hard-BLOCK.
-   *
-   * Auth: requires ADMIN_SECRET header — not a user-facing endpoint.
-   * This is the break-glass control: if a bad artifact gets minted, revoke it here.
+   * Revokes a sealed file. The owner (API key) revokes only their copy. The
+   * admin (X-Admin-Secret) also marks the sealed and the submitted content
+   * KNOWN_BAD, so identical submissions are blocked: the break-glass control.
    */
   async revoke(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
@@ -373,16 +382,30 @@ export class StudioController {
 
       const sha256 = hashArtifact(artifact.code);
 
+      // Only the admin blocks the content itself: an owner revoking their copy
+      // must not stop other accounts from sealing the same text
+      const blocked = new Set<string>();
+      if (valid) {
+        // Minting adds provenance, so block the file as it was submitted too:
+        // that is what the provenance check (L5) hashes on the next review
+        const review = await req.tenantDb.reviewRecord.findUnique({
+          where: { mintedId: artifact.id },
+          select: { code: true },
+        });
+        blocked.add(sha256);
+        blocked.add(hashArtifact(review?.code ?? withoutProvenance(artifact.code)));
+      }
+      const tenantDb = req.tenantDb;
+
       await Promise.all([
-        // Only the admin blocks the content itself: an owner revoking their copy
-        // must not stop other accounts from sealing the same text
-        valid &&
-          fingerprintService.store(req.tenantDb, {
-            sha256,
+        ...[...blocked].map((hash) =>
+          fingerprintService.store(tenantDb, {
+            sha256: hash,
             verdict: 'KNOWN_BAD',
             source: 'MANUAL_FLAG',
             artifactId: artifact.id,
-          }),
+          })
+        ),
         // Mark the artifact itself as unverified
         req.tenantDb.artifact.update({
           where: { id: artifactId },

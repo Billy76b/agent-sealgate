@@ -78,6 +78,15 @@ export class MintService {
       );
     }
 
+    // The review may have passed before an admin blocked this content
+    if ((await fingerprintService.lookup(db, hashArtifact(review.code))) === 'KNOWN_BAD') {
+      throw new AppError(
+        422,
+        'This content has been blocked and cannot be minted',
+        ErrorCode.VALIDATION_ERROR
+      );
+    }
+
     const artifactId = createId();
     const timestamp = new Date().toISOString();
 
