@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { controlPrisma } from '../config/controlPlane';
 import { AppError } from '../middleware/errorHandler';
 import { ErrorCode } from '../types';
+import { DOMAIN_STALE_MS } from '../utils/ownerDomain';
 
 export const MAX_SITES = 20;
 export const MAX_BATCH = 50;
@@ -54,7 +55,7 @@ export const siteService = {
     const agents = ids.length
       ? await controlPrisma.agent.findMany({
           where: { id: { in: ids } },
-          select: { id: true, name: true, domain: true },
+          select: { id: true, name: true, domain: true, domainCheckedAt: true },
         })
       : [];
     return {
@@ -69,7 +70,11 @@ export const siteService = {
           method: v.method,
           path: v.path,
           agentName: agent?.name ?? null,
-          agentDomain: agent?.domain ?? null,
+          // Shown only while the DNS check is recent, as on the agent's own record
+          agentDomain:
+            agent?.domainCheckedAt && Date.now() - agent.domainCheckedAt.getTime() < DOMAIN_STALE_MS
+              ? agent.domain
+              : null,
         };
       }),
     };
