@@ -7,6 +7,9 @@ export interface SignerOptions {
   files: Array<{ artifactId: string; path: string; format?: 'JSON' | 'MARKDOWN' | 'TEXT' }>;
   allowedOrigins: string[];
   token: string;
+  logFile?: string;
+  log?: (entry: Record<string, unknown>) => void;
+  maxPerMinute?: number;
 }
 
 export function createSigner(options: SignerOptions): Server;

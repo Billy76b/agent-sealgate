@@ -33,10 +33,21 @@ function originOf(value) {
  * @param {Array<{artifactId: string, path: string, format?: string}>} options.files
  * @param {string[]} options.allowedOrigins - the only sites it will sign for
  * @param {string} options.token - the agent sends this with every request
+ * @param {string} [options.logFile] - appends one JSON line per request; no log, no signature
+ * @param {function(Object)} [options.log] - receives each entry instead of the file
+ * @param {number} [options.maxPerMinute=60] - signatures allowed per minute
  * @returns {import('http').Server}
  */
 function createSigner(options) {
-  const { agentId, privateKey, apiUrl, files, allowedOrigins, token } = options || {};
+  const { agentId, privateKey, apiUrl, files, allowedOrigins, token, logFile } = options || {};
+  const maxPerMinute = options?.maxPerMinute ?? 60;
+  if (!Number.isInteger(maxPerMinute) || maxPerMinute < 1)
+    throw new Error('maxPerMinute must be a whole number above 0');
+  const log =
+    options.log ||
+    (logFile
+      ? (entry) => fs.appendFileSync(logFile, `${JSON.stringify(entry)}\n`, { mode: 0o600 })
+      : () => {});
   if (typeof token !== 'string' || token.length < MIN_TOKEN)
     throw new Error(`token must be at least ${MIN_TOKEN} characters`);
   if (!Array.isArray(files) || !files.length || files.some((f) => !f || !f.path))
@@ -53,6 +64,10 @@ function createSigner(options) {
   computeSeal(sealFiles); // fail at start if a file is missing
   const expected = crypto.createHash('sha256').update(`Bearer ${token}`).digest();
 
+  let recent = []; // times of the signatures given in the last minute
+  let lastBadToken = 0;
+  const record = (outcome, detail) => log({ time: new Date().toISOString(), outcome, ...detail });
+
   return http.createServer((req, res) => {
     const reply = (status, body) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -62,7 +77,18 @@ function createSigner(options) {
       .createHash('sha256')
       .update(String(req.headers.authorization || ''))
       .digest();
-    if (!crypto.timingSafeEqual(given, expected)) return reply(401, { error: 'Bad token' });
+    if (!crypto.timingSafeEqual(given, expected)) {
+      // Once a minute at most, so guessing can't fill the disk
+      if (Date.now() - lastBadToken > 60_000) {
+        lastBadToken = Date.now();
+        try {
+          record('refused', { reason: 'bad token' });
+        } catch {
+          // refused either way
+        }
+      }
+      return reply(401, { error: 'Bad token' });
+    }
     if (req.method !== 'POST' || req.url !== '/sign') return reply(404, { error: 'Not found' });
 
     const chunks = [];
@@ -83,14 +109,38 @@ function createSigner(options) {
       } catch {
         return reply(400, { error: 'Send method, url and optionally bodyBase64' });
       }
-      if (!allowed.has(origin)) return reply(403, { error: `Not allowed to sign for ${origin}` });
+      const target = new URL(url);
+      // No query string in the log: it can carry secrets
+      const what = {
+        method,
+        url: target.origin + target.pathname,
+        bodySha256: body && crypto.createHash('sha256').update(body).digest('hex'),
+      };
+      const refuse = (status, error) => {
+        try {
+          record('refused', { ...what, reason: error });
+        } catch {
+          // refused either way
+        }
+        reply(status, { error });
+      };
+      if (!allowed.has(origin)) return refuse(403, `Not allowed to sign for ${origin}`);
+      const now = Date.now();
+      recent = recent.filter((t) => now - t < 60_000);
+      if (recent.length >= maxPerMinute) return refuse(429, 'Too many requests this minute');
+      let headers;
       try {
-        reply(200, {
-          headers: signRequest({ method, url, body }, { agentId, privateKey, apiUrl, sealFiles }),
-        });
+        headers = signRequest({ method, url, body }, { agentId, privateKey, apiUrl, sealFiles });
       } catch {
-        reply(500, { error: 'Could not sign: check the sealed files' });
+        return refuse(500, 'Could not sign: check the sealed files');
       }
+      try {
+        record('signed', { ...what, seal: headers['Agent-Seal'] });
+      } catch {
+        return reply(500, { error: 'Could not write the log, so nothing was signed' });
+      }
+      recent.push(now);
+      reply(200, { headers });
     });
   });
 }
@@ -118,14 +168,20 @@ async function signViaSigner(request, { signerUrl, token }) {
   return json.headers;
 }
 
-/** Read a config file; paths in it are relative to the file. */
+/**
+ * Read a config file; paths in it are relative to the file. The key comes from
+ * keyFile, or from the environment variable named by keyEnv.
+ */
 function loadConfig(file) {
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   const from = (p) => path.resolve(path.dirname(file), p);
   return {
     ...config,
-    privateKey: loadPrivateKey({ file: from(config.keyFile) }),
+    privateKey: loadPrivateKey(
+      config.keyEnv ? { env: config.keyEnv } : { file: from(config.keyFile) }
+    ),
     files: (config.files || []).map((f) => ({ ...f, path: from(f.path) })),
+    logFile: config.logFile && from(config.logFile),
   };
 }
 

@@ -87,3 +87,89 @@ describe('separate signer', () => {
     expect(() => createSigner({ ...options, allowedOrigins: [] })).toThrow('allowedOrigins');
   });
 });
+
+describe('signer log and limit', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'signer-log-'));
+  const file = path.join(dir, 'AGENTS.md');
+  fs.writeFileSync(file, 'x\n');
+  const base = {
+    agentId: AGENT_ID,
+    privateKey: lib.generateAgentKeys().privateKey,
+    apiUrl: 'https://mint.example',
+    files: [{ artifactId: 'a1', path: file }],
+    allowedOrigins: ['https://api.example'],
+    token: TOKEN,
+  };
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const run = async (extra: object, use: (signerUrl: string) => Promise<void>) => {
+    const server = createSigner({ ...base, ...extra });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()));
+    try {
+      await use(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    } finally {
+      server.close();
+    }
+  };
+  const ask = (signerUrl: string, url = GET.url) =>
+    signViaSigner({ ...GET, url }, { signerUrl, token: TOKEN });
+
+  it('logs what it signed and refused, without query strings', async () => {
+    const logFile = path.join(dir, 'log.jsonl');
+    await run({ logFile, maxPerMinute: 1 }, async (url) => {
+      await ask(url, 'https://api.example/v1?key=SECRET');
+      await expect(ask(url)).rejects.toThrow('Too many requests');
+    });
+    const text = fs.readFileSync(logFile, 'utf8');
+    expect(text).not.toContain('SECRET');
+    const lines = text
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
+    expect(lines.map((l) => l.outcome)).toEqual(['signed', 'refused']);
+    expect(lines[0].url).toBe('https://api.example/v1');
+    expect(lines[0].seal).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('signs nothing it cannot log', async () => {
+    const log = () => {
+      throw new Error('disk full');
+    };
+    await run({ log }, async (url) => {
+      await expect(ask(url)).rejects.toThrow('nothing was signed');
+    });
+  });
+});
+
+describe('site check: allowedDomains', () => {
+  it('lets in only agents with a listed verified domain', async () => {
+    const keys = lib.generateAgentKeys();
+    const files = [{ artifactId: 'a1', content: 'x' }];
+    const seal = lib.computeSeal(files);
+    const record = {
+      id: AGENT_ID,
+      publicKey: keys.publicKey,
+      keyid: lib.jwkThumbprint(keys.publicKey),
+      sealHash: seal.sealHash,
+      status: 'ACTIVE',
+      sealedFiles: seal.files,
+    };
+    const check = (verifiedDomain: string | null, allowedDomains: string[]) =>
+      lib.verifyAgentRequest(
+        {
+          ...GET,
+          headers: lib.signRequest(GET, {
+            agentId: AGENT_ID,
+            privateKey: keys.privateKey,
+            apiUrl: 'https://mint.example',
+            sealFiles: files,
+          }),
+        },
+        { agents: [{ ...record, verifiedDomain }], allowedDomains }
+      );
+    expect((await check('partner.com', ['Partner.com'])).valid).toBe(true);
+    expect((await check('evil.com', ['partner.com'])).valid).toBe(false);
+    expect((await check(null, ['partner.com'])).valid).toBe(false);
+    expect((await check('partner.com', [])).valid).toBe(false);
+  });
+});

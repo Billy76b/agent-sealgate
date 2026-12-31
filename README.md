@@ -296,6 +296,18 @@ Add the record at `_agent-sealgate.example.com`, then send the same call again. 
 - It proves control of the domain, not who the person is. Look-alike domains are possible, so compare the whole name.
 - `DELETE /api/agents/:id/domain` removes it.
 
+To insist on it for a route, pass `allowedDomains`. An agent without one of those verified domains is refused:
+
+```js
+const result = await verifyAgentRequest(req, {
+  apiUrl: 'https://your-sealgate.example',
+  expectedAuthority: 'shop.example',
+  allowedDomains: ['partner.com'],
+});
+```
+
+With pinned records, the domain is only as fresh as the record you saved.
+
 ### Separate signer
 
 A small program holds the key, reads the sealed files itself on every request and signs for the agent. An agent that is tricked into editing its instructions then can't hide it.
@@ -324,6 +336,8 @@ const headers = await signViaSigner(request, {
   token: process.env.SEALGATE_SIGNER_TOKEN,
 });
 ```
+
+Set `logFile` in the config to keep one line per request: time, outcome, method, address without its query string, a hash of the body and the seal. If the line can't be written, nothing is signed. `maxPerMinute` (default 60) caps how fast it signs. `keyEnv` names an environment variable to read the key from instead of `keyFile`. A ready-made two-container setup is in [examples/signer](examples/signer).
 
 It listens on `127.0.0.1` by default (`SEALGATE_SIGNER_HOST`, `SEALGATE_SIGNER_PORT`) over plain HTTP, so don't expose it to a network you don't control.
 

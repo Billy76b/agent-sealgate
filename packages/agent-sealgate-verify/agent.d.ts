@@ -45,7 +45,12 @@ export interface AgentRecord {
   revokedAt: string | null;
   revokedReason: string | null;
   createdAt: string;
-  sealedFiles: Array<{ artifactId: string; contentHash: string; valid: boolean; expiresAt?: string | null }>;
+  sealedFiles: Array<{
+    artifactId: string;
+    contentHash: string;
+    valid: boolean;
+    expiresAt?: string | null;
+  }>;
   /** Every key the agent has had, newest first */
   keys?: AgentKeyRecord[];
 }
@@ -103,6 +108,8 @@ export interface AgentCheck {
 export interface VerifyAgentOptions {
   /** Your own host(s). Requests signed for any other host are refused. */
   expectedAuthority?: string | string[];
+  /** Only let in agents whose owner proved one of these domains (exact match) */
+  allowedDomains?: string[];
   /** Extra checks that may refuse a request after the built-in checks pass */
   checks?: AgentCheck[];
   /** The Agent Sealgate server you trust */

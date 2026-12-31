@@ -1,0 +1,9 @@
+{
+  "apiUrl": "https://api.agentsealgate.com",
+  "agentId": "agt_REPLACE",
+  "keyEnv": "SEALGATE_AGENT_KEY",
+  "files": [{ "artifactId": "REPLACE", "path": "instructions/AGENTS.md" }],
+  "allowedOrigins": ["https://site-the-agent-calls.example"],
+  "logFile": "/log/signed.jsonl",
+  "maxPerMinute": 60
+}

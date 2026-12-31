@@ -696,6 +696,26 @@ function authorityMatches(url, expected) {
  * @returns {Promise<{valid: boolean, error?: string, agent?: Object}>}
  */
 async function verifyAgentRequest(req, options = {}) {
+  return onlyDomains(await checkAgentRequest(req, options), options.allowedDomains);
+}
+
+/** With allowedDomains set, only agents whose owner proved one of them pass. */
+function onlyDomains(result, allowedDomains) {
+  if (allowedDomains === undefined || !result.valid) return result;
+  const domain = result.agent && result.agent.verifiedDomain;
+  const allowed = Array.isArray(allowedDomains)
+    ? allowedDomains.map((d) => String(d).toLowerCase())
+    : [];
+  return domain && allowed.includes(domain)
+    ? result
+    : {
+        valid: false,
+        error: 'Agent owner has no verified domain on the allowed list',
+        agent: result.agent,
+      };
+}
+
+async function checkAgentRequest(req, options) {
   try {
     const maxAge = options.maxAgeSeconds || DEFAULT_MAX_AGE_SECONDS;
     const parsed = parseAgentRequest(req, { now: options.now, maxAgeSeconds: maxAge });
@@ -827,7 +847,9 @@ async function verifyWithServer(req, options = {}) {
       }),
     });
     const json = await res.json();
-    return json && json.data ? json.data : { valid: false, error: `HTTP ${res.status}` };
+    return json && json.data
+      ? onlyDomains(json.data, options.allowedDomains)
+      : { valid: false, error: `HTTP ${res.status}` };
   } catch (err) {
     return { valid: false, error: err.message };
   }
