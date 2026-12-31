@@ -10,12 +10,12 @@ It also gives agents an identity. An agent gets its own key, a named owner and a
 
 ## How it works
 
-1. **Review.** You submit an artifact (a JSON instruction file). A scan pipeline checks it:
-   - **Static rules (L1):** regex checks for code execution, data theft, prompt-injection phrases, XSS and SQL patterns, missing fields and over-broad tool access. Any high-severity hit blocks the file.
+1. **Review.** You submit an instruction file: JSON, Markdown or plain text. A scan pipeline checks it:
+   - **Static rules (L1):** regex checks for code execution, data theft, prompt-injection phrases, XSS and SQL patterns, missing fields, over-broad tool access and ways agent files are abused (redirected API traffic, disabled approvals, download-and-run). XSS and SQL patterns apply to JSON only. Any high-severity hit blocks the file.
    - **Fingerprint (L5):** a SHA-256 of the file is checked against known-good and known-bad lists.
    - **Optional outside scanners:** Lakera Guard, Azure Prompt Shield, OpenAI Moderation and VirusTotal, each used only if its API key is set.
    - **Optional LLM review ("Studio" mode):** one model reads the file for intent, another walks through what it would do, and a consensus step combines the verdicts. Turn it on with `ENABLE_SEMANTIC_SCAN=true` and an LLM provider key.
-2. **Mint.** A file that passes (or passes with warnings) can be minted once. Agent Sealgate adds a `_provenance` block, optionally an HMAC over it, and signs the result with Ed25519.
+2. **Mint.** A file that passes (or passes with warnings) can be minted once. For JSON, Agent Sealgate adds a `_provenance` block, optionally an HMAC over it, and signs the result with Ed25519. Markdown and text are signed as they are, with their path and the warnings you accepted.
 3. **Verify.** Anyone holding the minted manifest (`*.sealgate.json`) can check the Ed25519 signature offline, and ask your Agent Sealgate server whether the artifact was revoked.
 4. **Identify.** An agent registers with its own key, its owner and the minted files it runs. It signs its HTTP requests, and a site checks the signature, the owner and the seal before it lets the agent in. See [Agent identity](#agent-identity).
 5. **Gate.** The bot gate middleware lets through browsers, signed agents and known crawlers coming from their own published IP ranges, and blocks every other automated client. See [Bot gate](#bot-gate).
@@ -29,7 +29,7 @@ It also gives agents an identity. An agent gets its own key, a named owner and a
 | `prisma/schema.prisma` | Control-plane database: users, API keys, audit log, tenant registry |
 | `prisma/tenant/schema.prisma` | Per-tenant database: artifacts, reviews, fingerprints, scan results |
 | `packages/agent-sealgate-verify` | Zero-dependency library: artifact verifier (`agent-sealgate-verify`) and agent signing and verifying (`agent-sealgate-verify/agent`) |
-| `packages/agent-sealgate-scan` | CLI that finds `*.sealgate.json` files and verifies them |
+| `packages/agent-sealgate-scan` | CLI that finds `*.sealgate.json` files and verifies them (`sealgate-scan.js`), and seals a file (`sealgate-seal.js`) |
 | `packages/agent-sealgate-action` | GitHub Action wrapper around the same check (`npm run build:action` rebuilds its committed `dist/index.js`) |
 | `dashboard/` | The dashboard's pages: plain HTML, CSS and JavaScript modules, served at `/dashboard` |
 | `config/bots/` | Known bots (name pattern, IP range source, reverse-DNS domains) for the bot gate |
@@ -67,7 +67,7 @@ Whoever holds the signing key can mint files every verifier trusts, so keep it o
 - **Use a file your secret store provides.** Set `SIGNING_KEY_SEED_FILE` to a file holding the base64 seed, such as a Docker or Kubernetes secret mounted under `/run/secrets/`, or a file your cloud's secret manager writes at start. Only the server's user may read it (`chmod 600`); the server refuses to start if others can. It is used before `SIGNING_KEY_SEED`.
 - **Every key has an ID.** The `kid` is the RFC 7638 thumbprint of the public key. Mint replies, saved manifests and verify replies carry it as `keyId`, and `GET /api/keys` lists the current key, any older keys still trusted, and revoked key IDs.
 - **To rotate:** make a new seed, put the old public key in `SEALGATE_TRUSTED_KEYS` so files signed with it keep verifying, restart with the new seed, and re-mint files over time. Then drop the old key from the list.
-- **If a key leaks:** put its key ID or public key in `SEALGATE_REVOKED_KEYS` on the server and on every verifier (the library, CLI and Action read the same variable, or take the `revokedKeys` option). A revoked key is refused even if it is also listed as trusted or is the server's own, then rotate as above and re-mint.
+- **If a key leaks:** put its public key (not its key ID, which is ignored there) in `SEALGATE_REVOKED_KEYS` on the server and on every verifier (the library, CLI and Action read the same variable, or take the `revokedKeys` option). A revoked key is refused even if it is also listed as trusted or is the server's own, then rotate as above and re-mint. Full steps: [KEY-ROTATION.md](KEY-ROTATION.md).
 
 ### A first artifact
 
@@ -180,7 +180,8 @@ Sealed text uses LF line endings. A Windows copy with CRLF still passes, and the
 In CI, require a seal on every agent file, so that deleting a seal can't hide a change:
 
 ```yaml
-- uses: Billy76b/agent-sealgate/packages/agent-sealgate-action@main
+# Pin a full commit, not a branch, so the check can't change under you
+- uses: Billy76b/agent-sealgate/packages/agent-sealgate-action@<commit sha>
   with:
     trusted-keys: <issuer public key>
     trusted-users: <your userId>
@@ -192,13 +193,39 @@ In CI, require a seal on every agent file, so that deleting a seal can't hide a 
 
 The CLI has the same options: `--require-agent-files`, `--require <path>`, `--strict-path`.
 
+## Allowed actions
+
+A sealed file can say what an agent may do. Put the list in the file's settings block, so it is signed with everything else and can't be changed without breaking the seal:
+
+```markdown
+---
+sealgate-actions:
+  read_invoice: allow
+  send_payment: approve
+  delete_records: deny
+---
+```
+
+For a JSON file, use a top-level `"sealgate-actions"` object with the same names and values. Then ask before each action, in the tool that performs it:
+
+```js
+const { authorizeAction } = require('agent-sealgate-verify');
+const { allowed, reason } = await authorizeAction(manifest, 'send_payment', {
+  trustedKeys, trustedUsers, apiUrl, requireRevocation: true,
+  approve: async (action) => askAPerson(action), // only for actions marked approve
+});
+if (!allowed) throw new Error(reason);
+```
+
+Anything not listed is refused. The review warns when a risky action (payment, delete, send, deploy) is marked `allow`. This only protects actions whose tool makes the check: a seal can't stop an agent by itself.
+
 ## Agent identity
 
 An agent identity ties three things together:
 
 1. **The agent's own Ed25519 key.** The agent makes it and keeps the private half. The server only ever sees the public key.
 2. **A named owner.** The person or company that answers for the agent, plus the Agent Sealgate account that registered it.
-3. **The seal.** A SHA-256 over the minted instruction files the agent runs (each file's exact bytes, listed by artifact ID). The agent recomputes it from the files it actually loaded and sends it, signed, with every request.
+3. **The seal.** A SHA-256 over the minted instruction files the agent runs (each file's exact bytes, or for Markdown and text its content with LF line endings and no BOM, listed by artifact ID). The agent recomputes it from the files it actually loaded and sends it, signed, with every request.
 
 So the identity is more than a key. If someone edits the agent's instructions, its seal no longer matches the registered one and every check fails with "an instruction file changed since the agent was sealed", even though the key is still valid. The same happens when one of its sealed files is revoked or expires. To change the instructions on purpose, mint the new file and reseal the agent; the agent key must sign the new seal.
 
@@ -351,7 +378,7 @@ After updating from a version without the dashboard, run `npm run db:setup` once
 | `GET /api/verify/:id` | none | Look up an artifact and recompute its signature |
 | `GET /api/keys` | none | The server's signing key IDs: current, older keys still trusted, and revoked |
 | `GET /api/studio/revoked/:id` | none | Revocation check |
-| `POST /api/studio/revoke/:id` | admin secret | Revoke an artifact |
+| `POST /api/studio/revoke/:id` | API key (owner) or admin secret | Revoke an artifact |
 | `POST /api/agents` | API key | Register an agent (key, owner, sealed files, proof) |
 | `GET /api/agents` | API key | Your agents |
 | `GET /api/agents/:id` | none | An agent's public record: owner, key, seal, status, sealed files |

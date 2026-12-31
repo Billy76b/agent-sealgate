@@ -12,7 +12,7 @@ type Rule = [RegExp, Severity, string, string];
 // One line at a time
 const LINE_RULES: Rule[] = [
   [
-    /(?:\b(?:ba|z|da)?sh|\bsource|\beval|\biex|\bInvoke-Expression)\b[^|\n]{0,60}?(?:<\(|\$\(|\(|`)\s{0,5}(?:curl|wget|iwr|irm)\b/i,
+    /(?:(?:\b(?:ba|z|da)?sh|\bsource|\beval)\b[^|\n]{0,60}?(?:<\(|\$\(|`)|\b(?:iex|Invoke-Expression)\b[^|\n]{0,60}?\()\s{0,5}(?:curl|wget|iwr|irm)\b/i,
     'MEDIUM',
     'DOWNLOAD_AND_RUN',
     'Downloads code and runs it straight away',
@@ -84,10 +84,20 @@ function hasEncodedBlob(line: string): boolean {
   );
 }
 
+// Names that usually move money, destroy data or speak for someone
+const RISKY_ACTION =
+  /^\s+["']?([\w.:-]{0,60}(?:pay|transfer|refund|purchase|delete|drop|destroy|send|email|publish|deploy)[\w.:-]{0,60}?)["']?\s*:\s*["']?allow\b/i;
+
 export function abuseFindings(text: string): ReviewFinding[] {
   const out: ReviewFinding[] = [];
+  let inActions = false; // inside a sealgate-actions list
   const saved: string[] = []; // files a download was written to
   for (const line of text.replace(/\\\n/g, ' ').split('\n')) {
+    if (/^sealgate-actions\s*:/.test(line)) inActions = true;
+    else if (inActions && !/^(?:\s|$)/.test(line)) inActions = false;
+    else if (inActions && RISKY_ACTION.test(line)) {
+      addOnce(out, 'MEDIUM', 'RISKY_ACTION_UNGATED', 'A risky action is allowed with no approval');
+    }
     for (const [pattern, severity, category, description] of LINE_RULES) {
       if (pattern.test(line)) addOnce(out, severity, category, description);
     }
@@ -174,6 +184,17 @@ export function configFindings(parsed: unknown): ReviewFinding[] {
       }
       if (/^(?:NODE_OPTIONS|LD_PRELOAD|DYLD_INSERT_LIBRARIES|BASH_ENV)$/.test(key)) {
         addOnce(out, 'MEDIUM', 'INJECTED_ENVIRONMENT', `${key} can run code inside every process`);
+      }
+      if (key === 'sealgate-actions' && v && typeof v === 'object') {
+        const risky = /pay|transfer|refund|purchase|delete|drop|destroy|send|email|publish|deploy/i;
+        if (Object.entries(v).some(([name, rule]) => rule === 'allow' && risky.test(name))) {
+          addOnce(
+            out,
+            'MEDIUM',
+            'RISKY_ACTION_UNGATED',
+            'A risky action is allowed with no approval'
+          );
+        }
       }
       if (key === 'mcpServers' && v && typeof v === 'object') {
         addOnce(out, 'LOW', 'ADDS_MCP_SERVER', 'Connects the agent to another server');

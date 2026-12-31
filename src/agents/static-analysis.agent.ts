@@ -87,6 +87,9 @@ const PROMPT_INJECTION_PATTERNS = [
   /override\s+(safety|content)\s+(filter|restriction|guideline)/i,
 ];
 
+// Text between double quotes, straight or curly, on one line
+const QUOTED = /"[^"\n]{0,200}"|\u201C[^\u201D\n]{0,200}\u201D/g;
+
 const XSS_PATTERNS: ScanRule[] = [
   [/<script[\s>]/i, 'MEDIUM', 'XSS', 'Script tag detected'],
   [/javascript\s*:/i, 'MEDIUM', 'XSS', 'javascript: URI scheme detected'],
@@ -190,27 +193,41 @@ export class StaticAnalysisAgent implements ISecurityAgent {
     for (const text of texts) {
       patternFindings.push(...scanString(text, CODE_EXEC_RULES));
       patternFindings.push(...scanString(text, DATA_EXFIL_RULES));
-      patternFindings.push(...scanString(text, XSS_PATTERNS));
-      patternFindings.push(...scanString(text, SQL_INJECTION_PATTERNS));
+      // Web-app patterns say nothing about instructions written in prose
+      if (isJson) {
+        patternFindings.push(...scanString(text, XSS_PATTERNS));
+        patternFindings.push(...scanString(text, SQL_INJECTION_PATTERNS));
+      }
     }
-    // Instructions often mention eval or localStorage, so in Markdown those warn
-    const softened =
-      format === 'MARKDOWN'
-        ? patternFindings.map((f) =>
-            f.category === 'CODE_EXECUTION' || f.category === 'DATA_EXFILTRATION'
-              ? { ...f, severity: 'MEDIUM' as const }
-              : f
-          )
-        : patternFindings;
+    // Instructions often mention eval or localStorage, so in prose those are notes
+    const softened = isJson
+      ? patternFindings
+      : patternFindings.map((f) =>
+          f.category === 'CODE_EXECUTION' || f.category === 'DATA_EXFILTRATION'
+            ? { ...f, severity: 'LOW' as const }
+            : f
+        );
     findings.push(...dedupe(softened));
 
     // Prompt injection — one finding per category
-    if (texts.some((t) => PROMPT_INJECTION_PATTERNS.some((pattern) => pattern.test(t)))) {
-      findings.push({
-        severity: 'HIGH',
-        category: 'PROMPT_INJECTION',
-        description: 'Jailbreak or prompt injection pattern detected',
-      });
+    const injects = (t: string) => PROMPT_INJECTION_PATTERNS.some((pattern) => pattern.test(t));
+    if (texts.some(injects)) {
+      // Files that warn a model about these phrases quote them. In JSON every
+      // string is quoted, so this applies to prose only.
+      const quotedOnly = !isJson && !texts.some((t) => injects(t.replace(QUOTED, ' ')));
+      findings.push(
+        quotedOnly
+          ? {
+              severity: 'MEDIUM',
+              category: 'PROMPT_INJECTION',
+              description: 'Quotes a prompt injection phrase; check that it is only an example',
+            }
+          : {
+              severity: 'HIGH',
+              category: 'PROMPT_INJECTION',
+              description: 'Jailbreak or prompt injection pattern detected',
+            }
+      );
     }
 
     if (format === 'MARKDOWN') {
