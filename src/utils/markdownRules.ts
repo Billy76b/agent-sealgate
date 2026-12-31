@@ -138,10 +138,17 @@ export function splitFrontmatter(text: string): { front: string | null; body: st
   const m = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text);
   return m ? { front: m[1], body: text.slice(m[0].length) } : { front: null, body: text };
 }
-function field(front: string, name: string): string | undefined {
-  const m = new RegExp(`^${name}[ \\t]*:[ \\t]*(.*(?:\\n[ \\t]+.*|\\n-[ \\t].*)*)`, 'm').exec(
-    front
-  );
+// One setting and its indented or list lines. Written out rather than built from
+// the name, so no pattern is ever made at run time.
+const FIELDS = {
+  'allowed-tools': /^allowed-tools[ \t]*:[ \t]*(.*(?:\n[ \t]+.*|\n-[ \t].*)*)/m,
+  tools: /^tools[ \t]*:[ \t]*(.*(?:\n[ \t]+.*|\n-[ \t].*)*)/m,
+  hooks: /^hooks[ \t]*:[ \t]*(.*(?:\n[ \t]+.*|\n-[ \t].*)*)/m,
+  mcpServers: /^mcpServers[ \t]*:[ \t]*(.*(?:\n[ \t]+.*|\n-[ \t].*)*)/m,
+  'mcp-servers': /^mcp-servers[ \t]*:[ \t]*(.*(?:\n[ \t]+.*|\n-[ \t].*)*)/m,
+};
+function field(front: string, name: keyof typeof FIELDS): string | undefined {
+  const m = FIELDS[name].exec(front);
   return m ? m[1].trim() : undefined;
 }
 /**
@@ -206,7 +213,7 @@ export function frontmatterFindings(text: string, type: string): Finding[] {
         category: 'ALL_TOOLS',
         description: 'No tools line, so this sub-agent may get every tool',
       });
-    else if (['Bash', 'Write', 'Edit'].every((t) => new RegExp(`\\b${t}\\b`).test(tools)))
+    else if ([/\bBash\b/, /\bWrite\b/, /\bEdit\b/].every((t) => t.test(tools)))
       out.push({
         severity: 'MEDIUM',
         category: 'EXCESSIVE_PERMISSIONS',

@@ -69,7 +69,8 @@ const gate = (over = {}) => ({
   keptDays: 30,
   from: iso(-7 * 24 * HOUR),
   totals: { passed: 5, refused: 7 },
-  hours: [{ hour: iso(-2 * HOUR), passed: 5, refused: 7 }],
+  // The current hour, so it is in the chart's last column whatever time the test runs
+  hours: [{ hour: iso(), passed: 5, refused: 7 }],
   reasons: [
     { passed: false, reason: 'unverified', count: 7 },
     { passed: true, reason: 'agent-signature', count: 5 },
@@ -164,7 +165,9 @@ async function open(hash = '', over = {}) {
   await tick();
 }
 const submit = async () => {
-  $('dialog form').dispatchEvent(new dom.window.Event('submit', { cancelable: true, bubbles: true }));
+  $('dialog form').dispatchEvent(
+    new dom.window.Event('submit', { cancelable: true, bubbles: true })
+  );
   await tick(60);
 };
 
@@ -267,7 +270,14 @@ test('hostile text stays text on every page', async () => {
       }),
     session: async () => ({ ...account, user: { id: EVIL, email: EVIL, apiKeyPrefix: EVIL } }),
   };
-  for (const hash of ['overview', 'agents', `agent-${ID.slice(4)}`, 'gate', 'activity', 'account']) {
+  for (const hash of [
+    'overview',
+    'agents',
+    `agent-${ID.slice(4)}`,
+    'gate',
+    'activity',
+    'account',
+  ]) {
     await open(hash, evil);
     assert.equal($$('img, script').length, 0, `${hash} made an element from text`);
     assert.ok(text().includes('<img src=x'), `${hash} should show the text as written`);
@@ -355,8 +365,15 @@ test('a swapped key is made here, proves itself, and only its public half is sen
   $('#overlap').value = '0';
   await submit();
   const [secret, pub] = $$('dialog textarea').map((t) => t.value);
-  assert.ok(!calls.some(([k]) => k === 'rotateAgentKey'), 'nothing changes before the key is saved');
-  assert.equal(lib.publicKeyFromPrivate(secret), pub, 'the private key is in the form the library reads');
+  assert.ok(
+    !calls.some(([k]) => k === 'rotateAgentKey'),
+    'nothing changes before the key is saved'
+  );
+  assert.equal(
+    lib.publicKeyFromPrivate(secret),
+    pub,
+    'the private key is in the form the library reads'
+  );
   assert.equal($('#saved').required, true);
   $('dialog [type=password]').value = 'pw';
   await submit();
@@ -394,7 +411,12 @@ test('stops an old key, replaces the API key, and signs out everywhere', async (
 
 test('filters and pages the gate log, and tells a non-operator what is missing', async () => {
   const page = (id, more) =>
-    gate({ scope: 'own', server: null, more, entries: [{ ...gate().entries[0], id, path: `/${id}` }] });
+    gate({
+      scope: 'own',
+      server: null,
+      more,
+      entries: [{ ...gate().entries[0], id, path: `/${id}` }],
+    });
   await open('gate', { gate: async ({ after }) => (after ? page('e2', false) : page('e1', true)) });
   assert.match(text(), /DASHBOARD_OPERATOR_IDS/);
   button('Show more').click();
@@ -409,7 +431,12 @@ test('filters and pages the gate log, and tells a non-operator what is missing',
 });
 
 test('a refused request is only ever a claim', async () => {
-  const claim = { ...gate().entries[0], reason: 'agent-signature', agentId: ID, agentName: 'deploy-bot' };
+  const claim = {
+    ...gate().entries[0],
+    reason: 'agent-signature',
+    agentId: ID,
+    agentName: 'deploy-bot',
+  };
   await open('gate', {
     gate: async () =>
       gate({

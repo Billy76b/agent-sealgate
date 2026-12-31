@@ -62,6 +62,7 @@ jest.mock('../../src/services/fingerprint.service', () => ({
   hashArtifact: jest.fn().mockReturnValue('deadbeef'),
   fingerprintService: {
     store: jest.fn().mockResolvedValue(undefined),
+    lookup: jest.fn().mockResolvedValue(null),
   },
 }));
 
