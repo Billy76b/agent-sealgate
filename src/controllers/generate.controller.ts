@@ -63,6 +63,11 @@ export class GenerateController {
             signature: stored.signature,
             publicKey: stored.publicKey,
             keyId: SignatureService.keyIdFor(stored.publicKey as string),
+            ...(stored.pqSignature && {
+              signatures: [
+                { alg: 'ML-DSA-65', publicKey: stored.pqPublicKey, signature: stored.pqSignature },
+              ],
+            }),
             signatureVersion: 2,
             timestamp: stored.createdAt.toISOString(),
           },

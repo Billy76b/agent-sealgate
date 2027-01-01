@@ -52,6 +52,7 @@ jest.mock('../../src/config/database', () => ({
 }));
 
 jest.mock('../../src/services/signature.service', () => ({
+  ...jest.requireActual('../../src/services/signature.service'),
   signatureService: {
     signArtifact: (...args: any[]) => mockSignArtifact(...args),
   },

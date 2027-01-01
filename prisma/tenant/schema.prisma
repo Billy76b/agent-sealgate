@@ -76,6 +76,9 @@ model Artifact {
   tokensUsed   Int
   signature    String
   publicKey    String
+  // Second signature (ML-DSA-65), set only when the server has a PQ key
+  pqSignature  String?      @db.Text
+  pqPublicKey  String?      @db.Text
   verified     Boolean      @default(true)
   createdAt    DateTime     @default(now())
   expiresAt    DateTime?

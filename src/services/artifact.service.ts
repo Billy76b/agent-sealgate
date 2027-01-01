@@ -3,7 +3,8 @@ import { TenantPrismaClient } from '../types';
 import { artifactIndexService } from './artifactIndex.service';
 import { contentHash } from '../utils/agentSignature';
 import { createId } from '@paralleldrive/cuid2';
-import { signatureService } from './signature.service';
+import { SignatureService, signatureService } from './signature.service';
+import { pqSignatureService } from './pqSignature.service';
 import { canonicalV3, SealedReview } from '../utils/sealFormat';
 
 const CERT_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
@@ -34,6 +35,16 @@ export class ArtifactService {
       timestamp,
     });
 
+    const pq = await pqSignatureService.sign(
+      SignatureService.canonical({
+        artifactId: id,
+        code: data.code,
+        type: data.type,
+        userId: data.userId,
+        timestamp,
+      })
+    );
+
     const expiresAt = new Date(Date.now() + CERT_TTL_MS);
 
     const artifact = await db.artifact.create({
@@ -49,6 +60,7 @@ export class ArtifactService {
         tokensUsed: data.tokensUsed,
         signature,
         publicKey,
+        ...(pq && { pqSignature: pq.signature, pqPublicKey: pq.publicKey }),
         verified: true,
         expiresAt,
       },
@@ -79,36 +91,33 @@ export class ArtifactService {
     });
 
     if (!artifact) return false;
-    // Markdown and text files are signed as version 3
-    if (artifact.signatureVersion === 3) {
-      return signatureService.verifyMessage(
-        canonicalV3({
-          artifactId: artifact.id,
-          format: artifact.format,
-          type: artifact.type,
-          platform: artifact.platform,
-          path: artifact.path ?? '',
-          code: artifact.code,
-          userId: artifact.userId,
-          timestamp: artifact.createdAt.toISOString(),
-          review: artifact.sealedReview as unknown as SealedReview,
-        }),
-        artifact.signature,
-        artifact.publicKey
-      );
+    // Rebuild the exact signed message: version 3 for Markdown and text, else 2
+    const message =
+      artifact.signatureVersion === 3
+        ? canonicalV3({
+            artifactId: artifact.id,
+            format: artifact.format,
+            type: artifact.type,
+            platform: artifact.platform,
+            path: artifact.path ?? '',
+            code: artifact.code,
+            userId: artifact.userId,
+            timestamp: artifact.createdAt.toISOString(),
+            review: artifact.sealedReview as unknown as SealedReview,
+          })
+        : SignatureService.canonical({
+            artifactId: artifact.id,
+            code: artifact.code,
+            type: artifact.type,
+            userId: artifact.userId,
+            timestamp: artifact.createdAt.toISOString(),
+          });
+    // Require a trusted issuer key, and the second signature too if one was stored
+    if (!signatureService.verifyMessage(message, artifact.signature, artifact.publicKey)) {
+      return false;
     }
-    // Rebuild the exact signed message (v2) and require a trusted issuer key.
-    return signatureService.verifyArtifact(
-      {
-        artifactId: artifact.id,
-        code: artifact.code,
-        type: artifact.type,
-        userId: artifact.userId,
-        timestamp: artifact.createdAt.toISOString(),
-      },
-      artifact.signature,
-      artifact.publicKey
-    );
+    if (!artifact.pqSignature) return true;
+    return pqSignatureService.verify(message, artifact.pqSignature, artifact.pqPublicKey ?? '');
   }
 
   async getUserArtifacts(db: TenantPrismaClient, userId: string, limit = 50) {

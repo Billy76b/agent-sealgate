@@ -37,6 +37,12 @@ Old seals must stop passing, including genuine ones: a forged seal can't be told
 5. Reseal agents that used the old files (`POST /api/agents/:id/reseal`). The agent check looks at which files are listed and whether they are revoked, not which key signed them, so it keeps passing until you do.
 6. Work out how the key got out, and close that before relying on the new one. Change the other secrets kept in the same place.
 
+## Post-quantum key (optional)
+
+With `PQ_SIGNING_KEY_SEED` or `PQ_SIGNING_KEY_SEED_FILE` set, new seals also carry an ML-DSA-65 signature. `GET /api/keys` lists its public key under `pqKeys`. Verifiers that pin it (`trustedPqKeys`, `--trusted-pq-key` or `SEALGATE_TRUSTED_PQ_KEYS`) require both signatures, so seals made before you turned it on fail for them; pin it only where every seal is new or re-sealed.
+
+To rotate, set the new seed and add the old public key to `SEALGATE_TRUSTED_PQ_KEYS`. There is no revocation list for these keys yet: to drop a leaked one, remove it from the server setting and from every verifier. The server refuses a stored seal signed by a key it no longer lists.
+
 ## What users see
 
 - After a planned rotation: nothing.

@@ -8,6 +8,7 @@
     "index.js",
     "index.d.ts",
     "files.js",
+    "pq.js",
     "agent.js",
     "agent.d.ts",
     "signer.js",
@@ -35,6 +36,14 @@
   ],
   "author": "William J Bouch",
   "license": "Apache-2.0",
+  "peerDependencies": {
+    "@noble/post-quantum": "0.7.1"
+  },
+  "peerDependenciesMeta": {
+    "@noble/post-quantum": {
+      "optional": true
+    }
+  },
   "engines": {
     "node": ">=18.0.0"
   },

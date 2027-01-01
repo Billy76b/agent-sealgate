@@ -119,6 +119,10 @@ const trustedUsers = new Set(
 );
 
 const ED25519_PUBLIC_KEY_BYTES = 32;
+const pq = require('../../agent-sealgate-verify/pq');
+// --trusted-pq-key (repeatable) or SEALGATE_TRUSTED_PQ_KEYS
+const pqArgs = getAllArgs(['--trusted-pq-key']);
+const pqKeys = pq.resolvePqKeys(pqArgs.length ? pqArgs : undefined);
 
 function normalizeKey(key) {
   if (typeof key !== 'string' || key.trim() === '') return null;
@@ -211,6 +215,9 @@ async function verifySignature(artifact, trustedKeys) {
   ]);
   const ok = await webcrypto.subtle.verify('Ed25519', cryptoKey, sigBytes, message);
   if (!ok) return { ok: false, reason: 'Signature does not match the content' };
+  if (pqKeys && !(await pq.verifyPq(artifact, canonicalMessage(artifact), pqKeys))) {
+    return { ok: false, reason: 'No valid ML-DSA-65 signature from a trusted post-quantum key' };
+  }
   if (trustedUsers.size && !trustedUsers.has(artifact.userId)) {
     return { ok: false, reason: 'Untrusted signer (userId is not in your trusted users list)' };
   }

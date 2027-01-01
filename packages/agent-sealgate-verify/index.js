@@ -36,6 +36,7 @@
 
 const { webcrypto } = require('crypto');
 const files = require('./files');
+const pq = require('./pq');
 
 const ED25519_PUBLIC_KEY_BYTES = 32;
 
@@ -167,6 +168,8 @@ function canonicalMessage(artifact) {
  * @param {string[]|string} [options.revokedKeys] - issuer keys to refuse even if trusted
  * @param {string[]|string} [options.trustedUsers] - userIds whose seals you accept
  * @param {boolean} [options.allowLegacy=false] - accept v1 signatures
+ * @param {string[]|string} [options.trustedPqKeys] - ML-DSA-65 keys; when given, the
+ *   artifact must also carry a valid signature from one of them
  * @returns {Promise<boolean>}
  */
 async function verifySignature(artifact, options = {}) {
@@ -209,7 +212,9 @@ async function verifySignature(artifact, options = {}) {
     'verify',
   ]);
 
-  return crypto.subtle.verify('Ed25519', cryptoKey, sigBytes, message);
+  if (!(await crypto.subtle.verify('Ed25519', cryptoKey, sigBytes, message))) return false;
+  const pqKeys = pq.resolvePqKeys(options.trustedPqKeys);
+  return pqKeys ? pq.verifyPq(artifact, canonicalMessage(artifact), pqKeys) : true;
 }
 
 /**
@@ -334,6 +339,7 @@ async function verify(artifact, options = {}) {
     const signatureValid = await verifySignature(artifact, {
       trustedKeys: [...trusted],
       trustedUsers: options.trustedUsers,
+      trustedPqKeys: options.trustedPqKeys,
       allowLegacy: options.allowLegacy,
     });
     if (!signatureValid) {

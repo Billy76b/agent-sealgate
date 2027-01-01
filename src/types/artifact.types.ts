@@ -39,6 +39,8 @@ export interface MintResult {
   contentHash?: string;
   signature: string;
   publicKey: string;
+  /** Extra signatures over the same message (ML-DSA-65), when configured. */
+  signatures?: { alg: 'ML-DSA-65'; publicKey: string; signature: string }[];
   /** 2 = artifactId is covered by the signature. 3 = a Markdown or text file. */
   signatureVersion?: 2 | 3;
   format?: string;
