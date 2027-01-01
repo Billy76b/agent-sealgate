@@ -147,6 +147,8 @@ node /path/to/agent-sealgate/packages/agent-sealgate-scan/bin/sealgate-scan.js .
 
 **Set trusted users on a shared server.** Anyone who can sign up to a server can have it seal a file, so its key alone doesn't say who sealed it. List the userIds you accept: the `trustedUsers` option, `--trusted-user`, the Action's `trusted-users` input, or `SEALGATE_TRUSTED_USERS`. The CLI and Action also check that `X.sealgate.json` matches the file `X` next to it. See the threat model.
 
+**Post-quantum signatures (optional).** With a second key configured, new seals carry an ML-DSA-65 (FIPS 204) signature beside the Ed25519 one. Old checkers ignore it. Checkers that pin the key with `trustedPqKeys`, `--trusted-pq-key` or `SEALGATE_TRUSTED_PQ_KEYS` require both, and need `@noble/post-quantum`. The GitHub Action and agent request signing are still Ed25519 only. The library has no independent audit, which is one reason Ed25519 stays required.
+
 ## Sealing agent files
 
 Markdown and text files are sealed exactly as they are: the file is never changed, and the seal is written next to it as `<file>.sealgate.json`.

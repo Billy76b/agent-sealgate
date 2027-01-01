@@ -1,7 +1,8 @@
 import { ArtifactType, Operation, Provider, ReviewStatus } from '../generated/tenantClient';
 import { TenantPrismaClient } from '../types';
 import { createId } from '@paralleldrive/cuid2';
-import { signatureService } from './signature.service';
+import { SignatureService, signatureService } from './signature.service';
+import { pqSignatureService } from './pqSignature.service';
 import { fingerprintService, hashArtifact } from './fingerprint.service';
 import { AppError } from '../middleware/errorHandler';
 import { ErrorCode } from '../types';
@@ -96,6 +97,7 @@ export class MintService {
     let sealed: { path: string; review: SealedReview } | null = null;
     let signature: string;
     let publicKey: string;
+    let message: string;
     if (review.format === 'JSON') {
       code = buildCode(review, data.label, timestamp);
       ({ signature, publicKey } = signatureService.signArtifact({
@@ -105,6 +107,13 @@ export class MintService {
         userId: data.userId,
         timestamp,
       }));
+      message = SignatureService.canonical({
+        artifactId,
+        code,
+        type: review.artifactType as ArtifactType,
+        userId: data.userId,
+        timestamp,
+      });
     } else {
       if (!data.path) {
         throw new AppError(400, 'path is required for this file', ErrorCode.VALIDATION_ERROR);
@@ -126,20 +135,20 @@ export class MintService {
         review: { id: review.id, status: review.status, accepted: warned.sort() },
       };
       publicKey = signatureService.getPublicKey();
-      signature = signatureService.sign(
-        canonicalV3({
-          artifactId,
-          format: review.format,
-          type: review.artifactType,
-          platform: review.platform,
-          path: sealed.path,
-          code,
-          userId: data.userId,
-          timestamp,
-          review: sealed.review,
-        })
-      );
+      message = canonicalV3({
+        artifactId,
+        format: review.format,
+        type: review.artifactType,
+        platform: review.platform,
+        path: sealed.path,
+        code,
+        userId: data.userId,
+        timestamp,
+        review: sealed.review,
+      });
+      signature = signatureService.sign(message);
     }
+    const pq = await pqSignatureService.sign(message);
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -181,6 +190,7 @@ export class MintService {
           tokensUsed: 0,
           signature,
           publicKey,
+          ...(pq && { pqSignature: pq.signature, pqPublicKey: pq.publicKey }),
           verified: true,
           expiresAt,
         },
@@ -253,6 +263,7 @@ export class MintService {
       contentHash: contentHash(code),
       signature,
       publicKey,
+      ...(pq && { signatures: [pq] }),
       signatureVersion: sealed ? (3 as const) : (2 as const),
       ...(sealed && { format: review.format, path: sealed.path, review: sealed.review }),
       timestamp,

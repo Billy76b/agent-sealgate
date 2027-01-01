@@ -8,7 +8,7 @@ module.exports = {
     '^.+\\.js$': ['ts-jest', { diagnostics: false }],
   },
   transformIgnorePatterns: [
-    'node_modules/(?!(@mistralai/mistralai)/)',
+    'node_modules/(?!(@mistralai/mistralai|@noble)/)',
   ],
   collectCoverageFrom: [
     'src/**/*.ts',

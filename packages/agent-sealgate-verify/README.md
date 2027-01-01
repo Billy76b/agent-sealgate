@@ -26,6 +26,10 @@ const result = await verify(require('./CLAUDE.md.sealgate.json'), {
 
 A manifest's own `publicKey` is never trusted by itself. Public keys to refuse go in `revokedKeys` or `SEALGATE_REVOKED_KEYS`; a key ID has no effect there.
 
+### Post-quantum signatures (optional)
+
+Some seals also carry an ML-DSA-65 signature in `signatures`. To require it, install `@noble/post-quantum@0.7.1` and pin the issuer's key with `trustedPqKeys` (or `SEALGATE_TRUSTED_PQ_KEYS`). The Ed25519 check still has to pass. Without a pinned key, the extra signature is ignored.
+
 ## Ask before an action
 
 A sealed file can list `sealgate-actions` as `allow`, `approve` or `deny`. Call this in the tool that performs the action:

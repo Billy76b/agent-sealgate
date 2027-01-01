@@ -66,6 +66,7 @@ export class MintController {
             signature: result.signature,
             publicKey: result.publicKey,
             keyId: SignatureService.keyIdFor(result.publicKey as string),
+            ...(result.signatures && { signatures: result.signatures }),
           },
           mintDisclosure: {
             ai_generated: false,

@@ -39,6 +39,8 @@ export interface TrustOptions {
   trustedUsers?: string[] | string;
   /** Accept legacy v1 signatures that do not bind artifactId. Default false. */
   allowLegacy?: boolean;
+  /** ML-DSA-65 public keys (default: SEALGATE_TRUSTED_PQ_KEYS). When set, a seal must carry a matching second signature. */
+  trustedPqKeys?: string[] | string;
 }
 
 export interface VerifyOptions extends TrustOptions {
